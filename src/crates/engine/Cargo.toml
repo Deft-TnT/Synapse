@@ -1,0 +1,18 @@
+[package]
+name = "agent-hud-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+synapse-collaboration = { path = "../collaboration" }
+agent-hud-runtime.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

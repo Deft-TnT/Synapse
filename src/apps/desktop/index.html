@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Synapse</title>
+  </head>
+  <script>
+    const query = new URLSearchParams(location.search);
+    const root = document.documentElement;
+    root.dataset.startupSurface = query.get("surface") || "main";
+    try {
+      const preference = JSON.parse(
+        localStorage.getItem("synapse.desktop.v1.theme"),
+      );
+      root.dataset.theme =
+        preference === "light" || preference === "dark"
+          ? preference
+          : matchMedia("(prefers-color-scheme: dark)").matches
+            ? "dark"
+            : "light";
+    } catch {}
+  </script>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

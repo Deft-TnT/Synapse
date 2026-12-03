@@ -1,0 +1,22 @@
+[
+  {
+    "id": "antigravity",
+    "name": "Antigravity",
+    "icon": "antigravity"
+  },
+  {
+    "id": "codex",
+    "name": "Codex",
+    "icon": "chatgpt"
+  },
+  {
+    "id": "deepseek",
+    "name": "DeepSeek Harness",
+    "icon": "deepseek"
+  },
+  {
+    "id": "claude",
+    "name": "Claude Code",
+    "icon": "claude"
+  }
+]

@@ -1,0 +1,188 @@
+use super::{Result, AGENTS};
+use rusqlite::{params, Connection, OptionalExtension};
+use serde_json::{json, Value};
+use std::{
+    path::Path,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+pub(super) fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as i64
+}
+pub(super) fn required<'a>(v: &'a Value, k: &str) -> Result<&'a str> {
+    v[k].as_str()
+        .filter(|x| !x.trim().is_empty())
+        .ok_or_else(|| format!("Missing {k}").into())
+}
+pub(super) fn db(root: &Path) -> Result<Connection> {
+    agent_hud_platform::private_directory(root)?;
+    let c = Connection::open(root.join("collaboration.sqlite"))?;
+    c.busy_timeout(Duration::from_secs(10))?;
+    c.execute_batch("CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY, body TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS messages(actor TEXT, mid TEXT, payload TEXT, task TEXT, PRIMARY KEY(actor,mid));
+    CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY, task TEXT, state TEXT, at INTEGER);
+    CREATE TABLE IF NOT EXISTS prefs(agent TEXT PRIMARY KEY, body TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS connections(agent TEXT PRIMARY KEY, seen INTEGER);")?;
+    Ok(c)
+}
+pub(super) fn load(c: &Connection, id: &str) -> Result<Value> {
+    Ok(serde_json::from_str(&c.query_row(
+        "SELECT body FROM tasks WHERE id=?",
+        [id],
+        |r| r.get::<_, String>(0),
+    )?)?)
+}
+pub(super) fn save(c: &Connection, t: &mut Value, state: &str) -> Result<()> {
+    t["state"] = json!(state);
+    t["updated_at"] = json!(now());
+    if matches!(state, "COMPLETED" | "FAILED" | "CANCELLED") {
+        t["finished_at"] = t["updated_at"].clone();
+    }
+    let id = required(t, "task_id")?;
+    c.execute(
+        "INSERT INTO tasks VALUES(?1,?2) ON CONFLICT(id) DO UPDATE SET body=excluded.body",
+        params![id, t.to_string()],
+    )?;
+    c.execute(
+        "INSERT INTO events(task,state,at) VALUES(?,?,?)",
+        params![id, state, now()],
+    )?;
+    Ok(())
+}
+pub fn settings(root: &Path, agent: &str, body: Option<&Value>) -> Result<Value> {
+    if !AGENTS.contains(&agent) {
+        return Err("Unknown agent".into());
+    }
+    let c = db(root)?;
+    if let Some(b) = body {
+        if b["repair_limit"].as_u64().unwrap_or(0) > 3 {
+            return Err("At most three explicitly authorized repairs".into());
+        }
+        c.execute(
+            "INSERT OR REPLACE INTO prefs VALUES(?,?)",
+            params![agent, b.to_string()],
+        )?;
+    }
+    let s: Option<String> = c
+        .query_row("SELECT body FROM prefs WHERE agent=?", [agent], |r| {
+            r.get(0)
+        })
+        .optional()?;
+    Ok(s.map(|s| serde_json::from_str(&s))
+        .transpose()?
+        .unwrap_or(json!({"model":null,"effort":null,"repair_limit":0})))
+}
+pub(super) fn public_task(mut t: Value) -> Value {
+    if matches!(t["state"].as_str(), Some("DISPATCHED" | "REVISING")) {
+        t["dispatch_prompt"] = json!(super::scheduler::prompt(&t, t["state"] == "REVISING"));
+    }
+    if let Some(obj) = t.as_object_mut() {
+        obj.remove("baseline_snapshot");
+        obj.remove("submitted_snapshot");
+    }
+    super::privacy::clean(&mut t);
+    t
+}
+pub fn rows(root: &Path) -> Result<Vec<Value>> {
+    let c = db(root)?;
+    let mut q = c.prepare("SELECT body FROM tasks ORDER BY rowid DESC")?;
+    let raw = q
+        .query_map([], |r| r.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(raw
+        .iter()
+        .map(|s| serde_json::from_str(s).map(public_task))
+        .collect::<serde_json::Result<_>>()?)
+}
+pub fn events(root: &Path, since: u64, cursor: i64) -> Result<Vec<Value>> {
+    let c = db(root)?;
+    let mut q=c.prepare("SELECT e.seq,e.state,e.at,t.body FROM events e JOIN tasks t ON e.task=t.id WHERE e.seq>? AND e.at>=? AND e.state IN ('RESULT_RECEIVED','COMPLETED','DELIVERY_UNCERTAIN','FAILED','PAUSED','QUOTA_EXHAUSTED','CLIENT_OFFLINE') ORDER BY e.seq LIMIT 64")?;
+    let mut rows = q.query(params![cursor, since as i64])?;
+    let mut events = vec![];
+    while let Some(r) = rows.next()? {
+        let t: Value = serde_json::from_str(&r.get::<_, String>(3)?)?;
+        events.push(json!({"seq":r.get::<_,i64>(0)?,"state":r.get::<_,String>(1)?,"at":r.get::<_,i64>(2)?,"task_id":t["task_id"],"executor":t["executor"],"title":t["title"],"project":t["project"],"started_at":t["started_at"]}));
+    }
+    Ok(events)
+}
+pub fn seen(root: &Path, agent: &str) -> Result<Option<i64>> {
+    Ok(db(root)?
+        .query_row("SELECT seen FROM connections WHERE agent=?", [agent], |r| {
+            r.get(0)
+        })
+        .optional()?)
+}
+pub(super) fn reconnect(c: &Connection, agent: &str) -> Result<Value> {
+    c.execute(
+        "INSERT OR REPLACE INTO connections VALUES(?,?)",
+        params![agent, now()],
+    )?;
+    let mut queued = Vec::new();
+    let mut stmt =
+        c.prepare("SELECT body FROM tasks WHERE json_extract(body,'$.state')='QUEUED'")?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let t: Value = serde_json::from_str(&row.get::<_, String>(0)?)?;
+        let field = if t["queued_revision"] == true {
+            "reviewer"
+        } else {
+            "origin"
+        };
+        if t[field]["client"] == agent {
+            queued.push(json!({"id":t["task_id"],"actor":t[field]}));
+        }
+    }
+    Ok(json!({"connected":true,"queued":queued}))
+}
+pub(super) fn same(a: &Value, b: &Value) -> bool {
+    ["client", "sessionId", "project"]
+        .iter()
+        .all(|k| a[*k] == b[*k])
+}
+pub(super) fn replay(
+    tx: &Connection,
+    key: &str,
+    mid: &str,
+    action: &str,
+    p: &Value,
+) -> Result<(String, Option<Value>)> {
+    let mut fingerprint = p.clone();
+    if let Some(obj) = fingerprint.as_object_mut() {
+        for key in ["evidence", "model_status", "selection", "confirmed_session"] {
+            obj.remove(key);
+        }
+    }
+    let payload = json!([action, fingerprint]).to_string();
+    if !mid.is_empty() {
+        if let Some((old, id)) = tx
+            .query_row(
+                "SELECT payload,task FROM messages WHERE actor=? AND mid=?",
+                params![key, mid],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+            )
+            .optional()?
+        {
+            if old != payload {
+                return Err("Message ID reused with different arguments".into());
+            }
+            return Ok((
+                payload,
+                Some(json!({"task":public_task(load(tx,&id)?),"duplicate":true})),
+            ));
+        }
+    }
+
+    Ok((payload, None))
+}
+pub(super) fn record(c: &Connection, key: &str, mid: &str, payload: &str, t: &Value) -> Result<()> {
+    if !mid.is_empty() {
+        c.execute(
+            "INSERT INTO messages VALUES(?,?,?,?)",
+            params![key, mid, payload, required(t, "task_id")?],
+        )?;
+    }
+
+    Ok(())
+}

@@ -1,0 +1,16 @@
+{
+  "version": "0.7.1",
+  "pub_date": "2026-11-28T03:44:40.057Z",
+  "notes": "### Fixes\n\n- A request that Antigravity, Codex Desktop, DeepSeek Harness or the Claude desktop app asks in its own window keeps its card until the client stops asking. The card used to leave for good after the wait time (10 minutes by default) while the client still waited, so a question asked earlier never showed again.\n- Antigravity: a turn shows as soon as its prompt is written, before any reply. Web Remote hid such a turn, prompt included, until a text reply came.\n- Web Remote: pictures that Antigravity links as `file://` addresses show, and so do pictures under Windows drive paths.\n- Web Remote: the sidebar lists every folder, without the show-all button.\n- Settings → Web Remote says which way needs a subscription: through the relay from anywhere needs Agent HUD Remote; on the local network and over Tailscale needs none.",
+  "platforms": {
+    "darwin-aarch64": {
+      "url": "https://github.com/jazzenchen/agent-hud-open/releases/download/v0.7.1/Agent-HUD-0.7.1-arm64.app.tar.gz",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRdURGZjVUMkFYOFRmTk80YjFNeFZtZ1ZNajAyc2NrVm1ZT1krZnJkUEJCaU8zYm9ENVZsTG9OSnNzeHlTNWwxYzIrMm9qTk0xN2lLUWRqYWt3cmZVU0pGaFUzWkVsR2dzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1ODM3MDcwCWZpbGU6QWdlbnQtSFVELTAuNy4xLWFybTY0LmFwcC50YXIuZ3oJdmVyc2lvbjowLjcuMQo3dzlUM2tOY1RXQ2ZZZEZ0c1RYVG82eVZ6M1RCQmx5R0N3ZkNtQ0pYMzF0MXB6U2Y0blZWNzBlVzZVbisvNnpqaEkvUFV0NzUvQWprVFc3T1BZMzRDQT09Cg=="
+    },
+    "darwin-x86_64": {
+      "url": "https://github.com/jazzenchen/agent-hud-open/releases/download/v0.7.1/Agent-HUD-0.7.1-x86_64.app.tar.gz",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRdURGZjVUMkFYOFR5UFNwTXpsTDRpaTNzcHRmODNHNUFVSnlNTk1hVXJDNVdRZDhRWkV3SGJDUExuOTBFSXZVNDN3NnZ0MWtDRU9JRVlHVFJzL2xmb2pudFo0NDJJU3dvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1ODM3NDc5CWZpbGU6QWdlbnQtSFVELTAuNy4xLXg4Nl82NC5hcHAudGFyLmd6CXZlcnNpb246MC43LjEKMDByMDRPS24xWTBRYURNKzZtVVMrYlBiN1pzWFRHMnQ3ZzI0dDg0UnVsV0orbVF4WWFZSTh6M3U2N2JoaGN6SXY5alNnQjBSaDVCSXhuZG9zUDBoQlE9PQo="
+    }
+  },
+  "agenthudMinimumIOSVersion": "1.7.2"
+}

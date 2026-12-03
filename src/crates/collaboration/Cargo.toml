@@ -1,0 +1,19 @@
+[package]
+name = "synapse-collaboration"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+regex = "=1.13.1"
+agent-hud-platform.workspace = true
+rusqlite.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+uuid = { version = "1", features = ["v4"] }
+toml_edit = "=0.25.17"
+
+[lints]
+workspace = true

@@ -1,0 +1,64 @@
+name: Synapse Windows Release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing release tag, for example v0.3.0'
+        required: true
+        type: string
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+permissions:
+  contents: write
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            src/apps/acp
+      - run: pnpm install --frozen-lockfile
+      - name: Build Windows x64 and sign the update
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if (!$env:TAURI_SIGNING_PRIVATE_KEY) { throw 'Missing updater signing key' }
+          pnpm --filter @agent-hud/desktop exec tauri build --bundles nsis --config src-tauri/release.conf.json
+      - name: Verify and publish signed assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = 'target/release/bundle/nsis'
+          $ver = (Get-Content src/apps/desktop/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $exe = "$dir/Synapse_${ver}_x64-setup.exe"
+          $notes = Join-Path $env:RUNNER_TEMP 'notes.md'
+          if (Test-Path -LiteralPath "docs/releases/$env:RELEASE_TAG.md") {
+            Copy-Item -LiteralPath "docs/releases/$env:RELEASE_TAG.md" -Destination $notes
+          } else {
+            gh api "repos/$env:GITHUB_REPOSITORY/releases/generate-notes" -f "tag_name=$env:RELEASE_TAG" --jq .body | Out-File -Encoding utf8NoBOM $notes
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          $env:GITHUB_REF_NAME = $env:RELEASE_TAG
+          node src/tooling/release-manifest.mjs $dir $notes
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          gh release create $env:RELEASE_TAG $exe "$exe.sig" "$dir/latest.json" "$dir/SHA256SUMS.txt" --verify-tag --latest --title "Synapse · 思脉 v$ver" --notes-file $notes

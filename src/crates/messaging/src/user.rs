@@ -1,0 +1,303 @@
+//! The person's own words from the HUD: what the clipboard window sends into
+//! a Claude Code, Codex, Antigravity, DeepSeek Harness, Pi or OpenCode
+//! session, or into a new one of any of them installed here. They go as the
+//! person typed them (`PromptForm::Own`), with no label, no reply line and no
+//! journal: the person reads the answer in the session itself. They do not
+//! need agent messages switched on: the window offers each of these agents
+//! the person has turned on in Agent HUD and, where it has one, whose own
+//! "Send messages" switch is on (`user_client_off`); a Pi or OpenCode session
+//! only while it is open in its client, where Agent HUD's observer hands the
+//! words over. Words that go throw the paper plane from the person to the
+//! session (`person_flight`).
+use super::*;
+use agent_hud_core::naming::surfaces::{Category, Surface, AGENT_HUD};
+
+mod start;
+
+/// The clients the clipboard window sends to.
+pub const USER_CLIENTS: [&str; 6] = [
+    "claude",
+    "codex",
+    "antigravity",
+    "deepseek",
+    "pi",
+    "opencode",
+];
+
+/// Where the person's words go: a session there is, or a new one of
+/// `client` in `folder` (empty: a task folder of its own).
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum UserTarget {
+    #[serde(rename_all = "camelCase")]
+    Session { client: String, session_id: String },
+    #[serde(rename_all = "camelCase")]
+    New { client: String, folder: String },
+}
+
+impl Messaging {
+    /// The sessions the person can send to, newest first, each with whether
+    /// it takes words now and why not; and the folders each client starts a
+    /// new session in. Only clients the window offers now are there.
+    pub fn user_sessions(&mut self, host: &Host<'_>) -> Value {
+        self.preferences = Preferences::read(&host.snapshot["settings"]);
+        let extras = self.live_extras(host);
+        self.sync_targets(host, &extras);
+        let language = language(host.snapshot);
+        let loaded = self.loaded();
+        let offered = |client: &str| {
+            USER_CLIENTS.contains(&client)
+                && self
+                    .user_client_off(client, host.snapshot, language)
+                    .is_none()
+        };
+        let mut rows = sessions(host.snapshot)
+            .chain(extras.iter())
+            .filter(|session| offered(session["source"].as_str().unwrap_or("")))
+            .filter_map(|session| {
+                let id = session["id"].as_str().unwrap_or_default();
+                let client = session["source"].as_str().unwrap_or_default();
+                let (reachable, reason) = self.reachable(
+                    (client, id),
+                    By::Here,
+                    &loaded,
+                    (session, host.snapshot),
+                    language,
+                );
+                // A Pi or OpenCode session no running client holds would only
+                // keep the words for an hour: not offered.
+                if Provider::parse(client).is_some_and(Provider::uses_observer) && reachable != true
+                {
+                    return None;
+                }
+                let folder =
+                    started_in(session).or_else(|| session["cwd"].as_str().map(Into::into));
+                Some(json!({
+                    "id": id,
+                    "client": client,
+                    "title": session["title"],
+                    "folder": folder.as_deref().or(session["project"].as_str()),
+                    // The folder as the start offers write it, to start a
+                    // new session beside this one.
+                    "startFolder": folder
+                        .as_deref()
+                        .and_then(|folder| self.starts.offered_folder(folder)),
+                    "state": state(session),
+                    "reachable": reachable,
+                    "reason": reason,
+                    "updatedAt": session["updatedAt"],
+                }))
+            })
+            .collect::<Vec<_>>();
+        rows.sort_by(|a, b| b["updatedAt"].as_str().cmp(&a["updatedAt"].as_str()));
+        let starts = self
+            .starts
+            .offers_by(&all_sessions(host.snapshot), By::Here)
+            .into_iter()
+            .filter(|offer| offered(offer.provider.as_str()))
+            .map(|offer| {
+                json!({
+                    "client": offer.provider.as_str(),
+                    "folders": offer.folders,
+                    "withoutFolder": offer.without_folder,
+                })
+            })
+            .collect::<Vec<_>>();
+        json!({"sessions": rows, "starts": starts})
+    }
+
+    /// Why the window does not offer `client` now, if it does not: the person
+    /// turned the agent off in Agent HUD, or its own "Send messages" switch
+    /// (Claude Code's and DeepSeek Harness's), or Agent HUD closed it.
+    fn user_client_off(
+        &self,
+        client: &str,
+        snapshot: &Value,
+        language: Language,
+    ) -> Option<String> {
+        if !agent_on(snapshot, client) {
+            return Some(words::client_off(language, client));
+        }
+        if let Some(reason) = self.closed(client, Use::Messages, By::Here, language) {
+            return Some(reason);
+        }
+        match client {
+            "claude" if !self.preferences.claude => Some(CLAUDE_MESSAGES_OFF.into()),
+            "deepseek" if !self.preferences.deepseek => Some(DEEPSEEK_MESSAGES_OFF.into()),
+            _ => None,
+        }
+    }
+
+    /// Sends `text` to `target` as the person. Answers `{state, reason,
+    /// sessionId}`, `state` being queued, taken, started, uncertain or
+    /// refused.
+    pub fn user_send(
+        &mut self,
+        target: &UserTarget,
+        text: &str,
+        host: &Host<'_>,
+        now: i64,
+    ) -> Result<Value> {
+        self.preferences = Preferences::read(&host.snapshot["settings"]);
+        let language = language(host.snapshot);
+        if let Some(reason) = check_text(text, language) {
+            return Ok(refused(&reason));
+        }
+        let surface = Surface::new(Category::Desktop, AGENT_HUD);
+        match target {
+            UserTarget::Session { client, session_id } => {
+                self.user_into(client, session_id, text, &surface, host, now)
+            }
+            UserTarget::New { client, folder } => {
+                self.user_start(client, folder, text, &surface, host, now)
+            }
+        }
+    }
+
+    fn user_into(
+        &mut self,
+        client: &str,
+        session_id: &str,
+        text: &str,
+        surface: &Surface,
+        host: &Host<'_>,
+        now: i64,
+    ) -> Result<Value> {
+        let language = language(host.snapshot);
+        if !USER_CLIENTS.contains(&client) {
+            return Ok(refused(&words::other_client(language)));
+        }
+        if let Some(reason) = self.user_client_off(client, host.snapshot, language) {
+            return Ok(refused(&reason));
+        }
+        let extras = self.live_extras(host);
+        self.sync_targets(host, &extras);
+        let Some(session) = find_in_any(host.snapshot, &extras, client, session_id) else {
+            return Ok(refused(&words::unknown(language)));
+        };
+        let id = session["id"].as_str().unwrap_or(session_id).to_owned();
+        if let (Value::Bool(false), reason) = self.reachable(
+            (client, &id),
+            By::Here,
+            &self.loaded(),
+            (session, host.snapshot),
+            language,
+        ) {
+            return Ok(refused(&reason));
+        }
+        let request = SendRequest {
+            provider: provider(client),
+            session_id: id.clone(),
+            request_id: message_id(),
+            text: text.to_owned(),
+            form: PromptForm::Own,
+            // Into the session's own queue: never into a turn in progress.
+            operation: Operation::Enqueue,
+            expected_turn_id: None,
+            model: None,
+        };
+        let asked = Asked {
+            by: By::Here,
+            agent: Some(client),
+        };
+        let receipt = self
+            .clients
+            .send_as(request, asked, std::time::SystemTime::now());
+        Ok(match receipt {
+            Ok(receipt) => {
+                self.clients.delivered(&receipt, surface, now);
+                let state = delivered(receipt.state);
+                if !matches!(state, "refused" | "expired") {
+                    (self.fly)(person_flight(
+                        &party_any(host.snapshot, &extras, client, &id),
+                        false,
+                    ));
+                }
+                json!({
+                    "state": state,
+                    "reason": receipt.reason.as_deref().map(plain),
+                    "sessionId": id,
+                })
+            }
+            Err(error) => refused(&plain(&error.to_string())),
+        })
+    }
+}
+
+/// The folder a Claude Code session was started in, which the window files
+/// it under: a `cd` inside the session moves its cwd, but not its log, which
+/// Claude keeps in a folder named after the start (every mark but letters
+/// and digits as `-`). The cwd or the folder above it that has that name.
+fn started_in(session: &Value) -> Option<String> {
+    if session["source"] != "claude" {
+        return None;
+    }
+    let cwd = session["cwd"].as_str()?;
+    let named = std::path::Path::new(session["logPath"].as_str()?)
+        .parent()?
+        .file_name()?
+        .to_str()?;
+    let mark = |path: &str| -> String {
+        path.chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+            .collect()
+    };
+    std::path::Path::new(cwd)
+        .ancestors()
+        .filter_map(|path| path.to_str())
+        .find(|path| mark(path) == named)
+        .map(Into::into)
+}
+
+#[cfg(test)]
+mod user_tests {
+    use super::*;
+
+    #[test]
+    fn a_target_reads_as_the_window_writes_it() {
+        let session: UserTarget = serde_json::from_value(json!({
+            "kind": "session", "client": "codex", "sessionId": "abc"
+        }))
+        .unwrap();
+        assert_eq!(
+            session,
+            UserTarget::Session {
+                client: "codex".into(),
+                session_id: "abc".into()
+            }
+        );
+        let new: UserTarget =
+            serde_json::from_value(json!({"kind": "new", "client": "claude", "folder": ""}))
+                .unwrap();
+        assert_eq!(
+            new,
+            UserTarget::New {
+                client: "claude".into(),
+                folder: String::new()
+            }
+        );
+    }
+
+    #[test]
+    fn a_claude_session_is_filed_where_it_started_not_where_it_went() {
+        let session = |cwd: &str| {
+            json!({
+                "source": "claude",
+                "cwd": cwd,
+                "logPath": "/home/u/.claude/projects/-work-agent-hud-all/f95d.jsonl",
+            })
+        };
+        assert_eq!(
+            started_in(&session("/work/agent-hud-all/agent-hud-open/src")).as_deref(),
+            Some("/work/agent-hud-all")
+        );
+        assert_eq!(
+            started_in(&session("/work/agent-hud-all")).as_deref(),
+            Some("/work/agent-hud-all")
+        );
+        assert_eq!(started_in(&session("/elsewhere")), None);
+        let mut codex = session("/work/agent-hud-all/x");
+        codex["source"] = json!("codex");
+        assert_eq!(started_in(&codex), None);
+    }
+}

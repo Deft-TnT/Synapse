@@ -1,0 +1,169 @@
+# Synapse · 思脉 开发进度
+
+更新于 2026-12-03（北京时间）。分支 `dev/synapse-p0`。P6、P7 基于 `f7c415ed` 实施，真实客户端验收条件见下表及最终报告。
+
+| 阶段 | 工作项 | 状态 |
+| --- | --- | --- |
+| P0 | 固化规格、取得源码、保留基准、建立开发分支、Windows 构建、四端矩阵与实施验收计划 | 已交付，保留真实联测缺口 |
+| P1 | 注册与裁剪、品牌图标、主界面和主题 | 已完成 |
+| P2 | 默认交接模型、推理等级、项目与原生会话控制 | 已实施；Codex 部分真机验证，其余边界见矩阵 |
+| P3 | MCP、分层 Skill、续等和 12 条方向 | 已实施；12 向模拟与 MCP stdio 集成通过 |
+| P4 | 状态机、基线 Diff、审计及授权修复 | 已实施；Git/非 Git 隔离、审计、去重与修复上限通过 |
+| P5 | 悬浮条、窗口导航与通知 | 已完成 |
+| P6 | 并发、恢复、隐私与性能 | 已实施，Windows 单机采样完成 |
+| P7 | 真机闭环、安装包与使用文档 | x64 安装包和文档已交付；12 条真机路径待环境 |
+
+
+## Synapse · 思脉 v0.3.0（2026-12-03）
+
+- Antigravity 在 MCP roots、有效本地工作目录或显式 `project_path` 上绑定调用。已验证身份的新对话可通过 `wait_mode: "await"` 派发，未入索引时返回连接与任务专属的 `binding_token`。有冲突时显示候选会话；代码与审计报告仍按原 Task ID 和角色校验。四端 Skill 附派发、续等与回传速查。
+- 实际 Windows Codex CLI 在隔离配置和全新中文空目录运行 `thread/start`，返回新 ID 并回报同一目录。两个真实 MCP stdio 连接与 Rust SQLite 的集成测试使用模拟 Antigravity、Codex app-server 或 Harness，覆盖未索引发起、首次 turn、回传、审计与排队。真实登录 Antigravity 发起并消耗模型额度的全程仍待验证。
+- Synapse 注册入口只列出协作工具。模型查询指向当前实例的数据目录，区分缺少 agy、协作服务关闭、服务不可达及 Harness 插件未运行。监控卡和筛选器跟随后台监控设置；四个悬浮图标仍各自独立。
+- 正式更新源为 `Deft-TnT/Synapse` 的 GitHub Releases，主窗口支持静默检查、版本与说明、进度、签名验证、安装和重启。安装程序沿用 NSIS 按安装路径清理辅助进程的逻辑。安装包附 Ed25519 更新签名，首次安装的 PE 尚无 Authenticode 发布者签名。私钥位于工作区外，GitHub Actions 通过仓库 Secrets 签名。公开仓库沿用原 Apache 2.0 许可证。
+- Windows 全量回归中 Rust 1,631 项通过，另行执行高权限 ACL 用例通过，合计 1,632 个不同用例通过，仍有 3 项默认忽略。Node 335 项通过，1 项跳过。已验证 TypeScript、格式、模块边界、文件行数、Clippy 和 x64 NSIS 签名打包。发布清单和每一份安装包的 SHA-256 随对应构建提供。[发布与更新指南](docs/发布与更新指南.md) · [v0.3.0 发布附件](https://github.com/Deft-TnT/Synapse/releases/tag/v0.3.0)
+
+## Synapse · 思脉 v0.2.0（2026-12-03）
+
+Windows x64 安装包位于 `D:\CodexData\Artifacts\Synapse-Final\Synapse_0.2.0_x64-setup.exe`，大小为 60,098,177 字节，SHA-256 为 `0f87003622841a65172eb06285fc60f3b54df241c8588ade36343160d8d58380`。同目录的 `portable\` 包含主程序和三个辅助程序，五个交付文件均已按 `SHA256SUMS.txt` 回读核验。上一版安装包、便携资源和清单已保存在 `v0.1.0\`。
+
+- **配置兼容。** Skill/MCP 的 JSON 读取统一处理零字节、纯空白和 UTF-8 BOM。空内容初始化为对象，已有配置按键合并。自动化覆盖安装、检查、更新和卸载，验证相邻服务保留、非空损坏文件原样保留。
+- **账号与额度。** Codex 优先使用本机 app-server 的当前账号，日志回退仅取最近活跃会话。客户端提供用户名或邮箱时显示在卡片上。主面板和悬浮详情共用同一筛选逻辑，每个周期保留最新有效读数，只显示可用的 5 小时与周额度，DeepSeek Harness 继续显示余额。
+- **自动更新。** 在「设置 → 额度更新」选择 1、3、5 或 10 分钟，默认 3 分钟。后台同时检查重置时间，执行最短请求间隔和失败退避，尊重服务端指定的重试时间。倒计时在界面本地更新。仅有本地日志且额度已到期时，界面提示下次对话后同步。
+- **Antigravity。** 设置页可接入或断开官方 agy CLI 状态行，Windows 通过标准输入接收回调。仅安装桌面端时，监控卡展示接入说明。已有自定义状态行会保留；可执行路径含 `%` 或 `!` 时，设置页提示路径兼容限制。[官方状态行说明](https://antigravity.google/docs/cli-statusline)
+- **自动化与规范。** 全量回归通过，Rust 常规运行 1,631 项通过、4 项默认忽略，其中高权限 ACL 测试另行执行通过，共 1,632 个不同测试通过，3 项仍忽略。Node 328 项通过、1 项跳过。TypeScript、格式、模块边界、文件行数、Rust 检查和 Clippy 通过。一次并行回归在 Windows 子进程管道超时用例处停滞，该用例独立运行通过，随后限制 Rust 测试并发为 4 的全量回归通过。
+- **Windows 实测。** 安装包、包内主程序和便携主程序的版本资源均为 0.2.0。在隔离用户配置下启动最终包内主程序，顶栏与「设置 → 关于」均显示 v0.2.0。通过实际设置页接入回调，用模拟的官方格式数据驱动 Windows 命令，监控卡自动显示测试账号与 75% 周额度，断开后原配置恢复。高权限下普通启动、演示启动、已有当前用户目录、实例冲突与外部所有者拒绝五项均符合预期。管理员所有的目录修复为当前用户所有，两种拒绝弹窗均显示 Synapse 品牌。
+- **交付与待验环境。** Windows 版本资源中的产品名分别为安装包「Synapse · 思脉」和主程序「Synapse」。安装包尚无 Authenticode 签名。agy 已登录真实会话的上报、四端真实账号切换和独立普通用户 Medium 令牌冷启动仍待实测。本版的回调输入、账号切换及日志边界由测试数据覆盖。构建日志、实窗记录和回归统计保存在交付目录的 `verification\v0.2.0\`。
+
+## Windows 管理员启动修复（2026-12-03，历史记录）
+
+修复基于 `f614a679`。Windows x64 NSIS 安装包继续使用版本 `0.1.0`。新包为 `D:\CodexData\Artifacts\Synapse-Final\Synapse_0.1.0_x64-setup.exe`，60,064,090 字节，SHA-256 为 `17c2b0a6787f17caaaacbd36f65811db11a1a963da51e110822c87878dfb6e0d`。同目录的 `portable` 含主程序和三个辅助程序，`SHA256SUMS.txt` 与 `verification\SHA256SUMS.txt` 列出五个文件。
+
+- 普通启动与 `--demo` 均在构建首个 WebView 前保护数据目录。显式数据目录也用于 WebView2。账户缓存、演示运行目录与协作 SQLite 使用同一安全入口。
+- 当进程具备 High 或更高完整性，令牌默认所有者和目录所有者又均为内置 Administrators 组时，一次 Windows 安全描述符更新即写入当前用户所有权与受保护 DACL，随后复核所有者和权限。仅当前用户与 SYSTEM 获得可继承的完全控制。其他所有者、目录连接和符号链接均被拒绝。保留原有临时 IPC 收件箱隔离规则，历史待处理消息不会被当作本用户的新消息。
+- 在 D 盘隔离配置中启动从最终 NSIS 解出的实际主程序。普通启动与 `--demo` 都从 Administrators 所有的既有目录进入主界面，“设置”控件可用，WebView2 在已保护的数据目录下初始化，预置文件保留。用户 SID 已拥有的目录也正常启动。对 SYSTEM 所有的目录，标题为“Synapse · 思脉 无法启动”，安全描述符保持原值。单实例锁被占用且无法交接时，标题为“Synapse · 思脉 已在运行”。两种弹窗的正文均已核查。
+- `pnpm test` 中 Rust 1,627 项通过、4 项默认忽略。其中要求高权限的回归另行显式执行通过，合计 1,628 个不同的 Rust 测试通过，仍有 3 项忽略。Node 327 项通过、1 项跳过。格式、TypeScript、模块边界、文件行数、Rust 检查及 Clippy 严格模式均通过。安装包内三个辅助程序与便携发行资源的 SHA-256 逐一相同，两个主程序的字节差异仅为 Tauri 的 NSIS 类型标记。
+- 真机令牌为 High Mandatory Level。当前用户 SID 已拥有目录的场景使用同一高权限令牌实测。独立普通用户的 Medium 令牌登录验证尚待执行。复测脚本可运行于这两类账户，见 [Windows 启动验收脚本](src/apps/desktop/tests/windows-startup-acl.ps1)。本轮运行记录位于 `D:\CodexData\Artifacts\Synapse-Final\verification\windows-startup-fix`，下节保存前一版 P7 的安装与验收记录。
+
+## P6、P7 最终交付（2026-12-02 至 12-03，历史记录）
+
+根规格与下载目录最新文件逐字节一致，SHA-256 `d7de10d96fd30dc7a38ef8bc52c0114d34ada764b652660225fbf443f34389f7`。四端按需 Skill、自然语言／显式触发、按端自定义与归属保护、Rust 回传契约、项目 FIFO 排队、只读并发、重连去重及敏感字段遮蔽均已接入正常入口。几何布局、平台窗口操作与协作状态持久化按职责拆分。文件行数门禁通过。
+
+完整验证为 Rust **1,626 项通过、3 项忽略**，Node **327 项通过、1 项跳过**。Edge 组件和安装后 Windows 实窗另行遍历 16 种图标组合。发行包采用当前用户 NSIS，Windows 可执行程序、快捷方式及托盘使用 Synapse，向导标题为 Synapse · 思脉。验收安装已用自身卸载程序清理，发行包与日志保留。四端完整真机闭环、外部插件唤醒及跨物理显示器项目按条件待验。
+
+- [安装与使用](docs/安装与使用.md) · [技术架构、修改映射与回退](docs/架构与维护.md) · [逐项功能测试与验收报告](docs/功能测试与验收报告.md) · [四端能力矩阵](docs/四端能力矩阵与模块改造映射报告.md)
+- 安装包 60,071,895 字节，SHA-256 `c800275318e36c7d1cf6f98e977a8520d1bebcbbedf43cb117f591f09ee47567`。安装程序 `D:\CodexData\Artifacts\Synapse-Final\Synapse_0.1.0_x64-setup.exe`；便携版位于同目录 `portable`，请保留 resources；构建日志、校验值、进程采样和安装记录位于 `verification`。
+
+## P2、P3、P4 交付（历史记录）（2026-12-02）
+
+- **模型与身份**　每端可保存交接默认模型与 effort。派发前检查所选端的模型目录和参数，记录请求与受理；有执行证据才标记 VERIFIED。证据不一致时失败，明确指定但缺少证据时保留报告并暂停验收。身份根据安装凭证、宿主会话信息、工作区与活动时间确定；多个候选须确认。详见[本轮四端矩阵](docs/四端能力矩阵与模块改造映射报告.md)。
+- **全局工具与 Skill**　MCP 服务名 `synapse`。设置页支持安装、更新／修复、卸载与连接检查，分别显示配置匹配和最近握手时间；变更前备份并核对归属。四个客户端共用一份 Skill，6 行描述头包含触发条件与中英文别名，详细规则按需读取。[Skill 源模板](src/crates/collaboration/skill/SKILL.md)
+- **协作与审计**　SQLite 保存任务、参与会话、链式父子关系、消息和状态记录。await 最长 8 秒后可持原 Task ID 续等；在线插件可定向异步回传。入队、开发报告和整体审计分开确认。独立审计按 Skill 在绑定的审计会话中只读核对代码，并提交证据和结论。服务会复算快照，工作树自交付后发生变化时暂停；修复默认关闭，同时获得设置及任务授权后最多三轮。任务页和桌面通知显示阶段进展。[状态机](src/crates/collaboration/src/lib.rs) · [MCP 工具契约](src/apps/mcp/src/task-schemas.ts)
+- **专属 Diff**　派发前和交付时用隔离索引及对象库保存 Git 工作树，并校验未跟踪文件；非 Git 目录比较排除构建产物的 SHA-256 清单。同一项目有无关协作任务占用基线时，派发会返回原因。快照本身不能辨别任务期间其他程序改写同一文件的作者。[快照实现](src/crates/collaboration/src/baseline.rs)
+
+### 构建与测试
+
+| 检查 | Windows 结果 |
+| --- | --- |
+| `pnpm run build:windows`（Release，无安装包）、`pnpm build`、`pnpm typecheck` | 全部通过。已构建桌面程序、引擎、MCP 和 ACP 辅助程序。 |
+| `pnpm test` 的 Rust 部分 | 工作区 1,589 项通过，独立 ACP 34 项通过。3 项原有测试标为 ignored，其中两项要求已登录的 Antigravity，另一项需要特定 Windows ACL 条件。 |
+| `pnpm test` 的 Node 部分 | 前端及共享包 261 项通过、1 项原有跳过；MCP 27、安装器 7、插件 32 项通过。合计 327 项通过，0 失败。 |
+| 路由与状态机 | 4 × 3 个有向组合分别通过 Rust 状态机与 Node 模拟路由。测试覆盖含初始脏改动的 Git/非 Git 项目、同会话去重、审计后漂移、异步确认、链式交接、续等、无证据暂停、模型冲突和四端 Skill/MCP 幂等装卸。 |
+| MCP 集成 | 两条 stdio 客户端连接同一个真实 Rust 引擎数据目录，经过 SQLite 保存任务与报告，模拟宿主负责创建执行会话。从超时续等走到变更审计完成。另用真实 Release 入口 `Synapse.exe --mcp` 完成握手，核对服务名称和全部 14 个高级工具。 |
+| Edge 组件回归 | 16 种悬浮图标组合、独立开关、任务去重、窗口导航、通知队列及三窗主题联动通过。 |
+| 可选源码行数检查 | 基线 `29f54bff` 已有的 `src/crates/host/src/synapse.rs` 为 509 行（上限 333）；本轮新增或变更的文件均通过此项检查。 |
+
+本机 Codex 已读取目录和默认值，创建并恢复了指定参数的探针会话。该探针没有产生可核实的助手输出；另一个已有会话的执行值由原生 rollout 实际核实。Claude Code 2.1.321 当前未登录，Antigravity 缺少授权上下文与 agy，DeepSeek Harness 未安装。12 个方向的真实客户端互通及两端插件的原会话唤醒均待真机验收。安装回归使用 D 盘隔离配置。已登录 Codex 的真机探针在客户端管理的 `C:\Users\Admin\.codex` 中留下原生会话记录。
+
+本次 Windows 可执行文件与配套资源归档于 `D:\CodexData\Artifacts\Synapse-P2-P4`，测试、类型检查和构建日志见其 `verification` 子目录。P6、P7 等待后续指令。
+
+## P1 与 P5 交付（历史记录）
+
+- **存档与边界**。上游基准为 `2be0262a606002d0736e8f120f572d77e6c92a7a`。本轮先从下载目录同步规格，再存档 P0 文档。第 10.0 节与原文件逐字节相同。P2、P3、P4 保持待启动。
+- **四端注册与采集**。原生发现、数据根目录、账户读取器、观察器和前端均使用 [四端注册表](src/packages/protocol/synapse-agents.json)。设置中的后台开关控制整个客户端族；悬浮图标选择保存在独立的桌面偏好中。只隐藏图标时，该端继续出现在主面板并接收完成通知。
+- **监控与协作视图**。监控面板展示可观测的各端任务和账户读数，按 Agent、会话和执行轮次去重，保留同端其他正在执行的任务。缺少额度、刷新时间、耗时或可验证状态时显示“暂不可用”。协作任务页按交接链展示已有的本地消息回执，支持筛选及打开来源或执行会话。回执不证明审计完成；审计报告、Diff 和定向取消依赖后续协议。
+- **外观与 Windows 集成**。系统窗口、进程、任务栏入口和托盘用 `Synapse`；设置关于区、品牌头和安装向导用 `Synapse · 思脉`。五份原始图标与下载目录逐一核对，应用使用多尺寸 ICO 与圆角 PNG，托盘使用透明 PNG。主窗、悬浮条（含详情）和通知使用同一套语义颜色、等宽数字与有版本的桌面偏好。关闭主窗可从托盘重新打开；全取消时托盘可恢复悬浮条。
+- **悬浮与通知**。悬浮宽度根据选中图标计算，工作区坐标用物理像素持久化，布局按目标显示器 DPI 换算。鼠标离开时延迟折叠，运行高亮和数字角标按该端当前任务计算。完成事件与会话终态合并去重，独立通知窗逐条显示并自动关闭。客户端导航优先使用本地入口；可在设置中填写本机程序或 Windows 终端快捷方式。降级到日志或仅能激活客户端时提供反馈。
+
+### Windows 验证
+
+| 验证 | 实际结果 |
+| --- | --- |
+| 冻结锁文件依赖、工作区 TypeScript 类型检查、Windows x64 Release 和 NSIS 构建 | 通过，产出 `Synapse.exe` 和 `Synapse_0.1.0_x64-setup.exe` |
+| Node 状态与回归测试 | 共 262 项，261 通过，1 项为上游显式跳过；包含 16 种显示组合、并发去重、结束事件和不可用数据 |
+| Rust 原生宿主、产品注册与客户端开关测试 | 宿主 73 项、独立注册测试 1 项和核心开关持久化测试 1 项通过。后者验证了关闭 Codex 同时停用它的 CLI 和桌面端，重启恢复该设置，其他三端仍启用。布局用例覆盖负坐标、三个不同工作区、100% / 125% / 150% / 200% 缩放、屏幕四边及展开前后图标锚点 |
+| Edge / Playwright 三窗组件测试 | 16 种选择、偏好持久化、后台状态独立、两项并发与重复记录、会话跳转、隐藏端通知排队、两个主题入口、系统主题变化和通知等宽数字均通过 |
+| Windows 实窗与安装向导 | Release 演示模式下通过 UI Automation 切换全部 16 种组合，检查 HWND 实际宽度与零图标时的隐藏状态；关闭主窗后悬浮条继续运行。独立通知窗具有防激活标志；通过脚本驱动的 Claude 演示回复在主窗收起后弹出，前台焦点保持，通知随后自动消失。安装向导欢迎页与安装程序中文描述均验证为双语品牌 |
+| 客户端覆盖 | 真实会话定位与在线额度仍取决于客户端版本、登录及其本机日志。Windows 实窗覆盖本机屏幕；多显示器与混合 DPI 边界由几何自动化用例验证 |
+
+构建副本位于 `D:\CodexData\Workspaces\synapse-p1p5`，成品位于 `D:\CodexData\Artifacts\Synapse-P1-P5\target\release`。首次打包时 Tauri 将 NSIS 工具缓存写入 `C:\Users\Admin\AppData\Local\tauri\NSIS`，随后通过 `bundle.useLocalToolsDir` 将构建工具缓存定向到 D 盘的 Cargo target；原缓存保留。
+
+本次安装包 SHA-256 为 `b62dfca3aaaf11d354bac492ff226738b759eb3e43b1c5380885f39f70727629`。构建与验收日志保存在 `D:\CodexData\Artifacts\Synapse-P1-P5\verification`。
+
+可在已安装依赖的构建副本中运行 `pnpm run test:ts` 和 `pnpm -r --if-present run typecheck`。执行 `pnpm run build:windows --bundle` 后，运行 [组件测试](src/apps/desktop/tests/synapse-components.mjs)（`node src/apps/desktop/tests/synapse-components.mjs`，可通过 `SYNAPSE_TEST_BROWSER` 指定 Edge），再运行 [Windows 实窗测试](src/apps/desktop/tests/synapse-windows.ps1)（`-Executable` 指向生成的 Synapse.exe，`-Scratch` 指向测试临时目录）。
+
+## P0 基线与交付位置
+
+- 上游为 [jazzenchen/agent-hud-open](https://github.com/jazzenchen/agent-hud-open)。使用 `origin/main` 的 `2be0262a606002d0736e8f120f572d77e6c92a7a`，`git describe --tags --long` 为 `v0.7.1-34-g2be0262a`。Tauri 开源工作区自身的版本为 0.1.0。
+- 项目根目录 `D:\Synapse`，独立开发分支 `dev/synapse-p0`。本地基准分支 `upstream-p0` 指向同一提交，完整 Git 历史已取回。用户已有图标和原始提示词保留原位。P0 只新增本账本、[SPEC.md](SPEC.md) 和[四端能力矩阵与模块改造映射报告](docs/四端能力矩阵与模块改造映射报告.md)，已于 P1 开始前本地存档为 `d3b18b99`。
+- `SPEC.md` 与原文逐字节一致，SHA-256 均为 `993e6e93f1c56f4d2f1f4bdbeabc82eb279387e08e7a9a3b65666f3dfeaa8286`。上游跟踪文件的工作树及暂存区没有差异。
+- 依照指定的 D 盘目录存储。F 盘未挂载。编译副本在 `D:\CodexData\Workspaces\synapse-p0-build`，由固定 SHA 的 GitHub 源码归档展开；归档中 1,798 个跟踪文件逐个核对 Git blob，差异为零。下载、便携工具链与构建产物分别放在 `D:\CodexData\Downloads\Synapse-P0`、`D:\CodexData\Cache` 和 `D:\CodexData\Artifacts\Synapse-P0`。Codex 桌面版自带的 Node、Git 等工具沿用已有安装。
+
+## Windows 构建与验证
+
+Windows 11 专业版 x64，构建号 26100。Node 24.22.3、pnpm 11.22.0（与 packageManager 一致）、Bun 1.4.5、rustc / Cargo 1.100.1、MSVC 14.44.35207、Windows SDK 10.0.26100.0。补齐便携 Rust 与微软 C++/SDK 工具链，在进程内载入编译环境。Rust 的 Tao fork 由 Cargo 按仓库锁定的修订获取。
+
+| 实际验证 | 结果 | 日志文件（均在上述 Artifacts 目录） |
+| --- | --- | --- |
+| 固定源码归档与 HEAD 的 blob 比较 | 1,798/1,798 一致 | `source-archive-check.log` |
+| `pnpm install --frozen-lockfile --store-dir …`；`cargo fetch --locked` | 均退出 0 | `pnpm-install.log`、`cargo-fetch.log` |
+| `pnpm run build` | 前端 Vite 与 MCP TypeScript 编译通过 | `pnpm-build.log` |
+| `pnpm run build:windows` | 原版 Tauri x64 Release 退出 0；内建资源编译步骤也通过。采用上游默认 executable-only，安装包属 P7 | `windows-build.log` |
+| `pnpm run test:mcp`；`pnpm run test:plugins` | 7 + 32 项通过，无失败 | `test-mcp.log`、`test-plugins.log` |
+| `cargo test --locked --release -p agent-hud-messaging --lib` | 159 项通过，无失败。覆盖模型能力、访问关闭、路由、排队与回信。合计 198 项为本次选择的基线测试 | `test-messaging.log` |
+| 直接运行编译产物 `agent-hud-mcp.exe` 并通过 stdio 调用 initialize、tools/list | 与原生 engine 配套，协商版本 2025-11-25，无桌面宿主时返回 12 个基础工具 | `native-mcp.log` |
+| 真实 Codex App Server | 实际配置与目录查询、隔离线程创建、命名、跨连接入队及按相同 ID 恢复通过 | `codex-probe.log` |
+
+**可执行文件。** 目录为 `D:\CodexData\Artifacts\Synapse-P0\target\release`。保留同目录的辅助程序供原版使用。
+
+| 文件 | 字节 | 本次生成文件的 SHA-256 |
+| --- | ---: | --- |
+| Agent HUD.exe | 40,881,664 | `919a0b2cf43f7556e7f63ef760dc40f6d49cb424564985f6de421141478f9454` |
+| agent-hud-engine.exe | 21,690,368 | `6b61bf3330d66983fd174be5a56bf832c5fbe023c794399513d3f4a4a994543b` |
+| agent-hud-acp.exe | 6,502,400 | `2b743dd97974a0e2b409aa9e662e2dcf737041081bda0ed85cff1a23c3869332` |
+| agent-hud-mcp.exe | 116,169,216 | `a0974e46b988095faf71f38a6322181cd1d53c8bd28db5e5f70c06c78e934dc1` |
+
+### 在本机复现构建
+
+在含现有 Node 24 和 Git 的 PowerShell 中运行。以下使用已核验的同提交副本和保留在 D 盘的工具，最后一步由子进程载入 MSVC 的 INCLUDE、LIB 及 PATH。
+
+```powershell
+Set-Location 'D:\CodexData\Workspaces\synapse-p0-build'
+$env:TEMP = 'D:\CodexData\Temp'
+$env:TMP = $env:TEMP
+$env:XDG_CACHE_HOME = 'D:\CodexData\Cache'
+$env:CARGO_HOME = 'D:\CodexData\Cache\cargo'
+$env:RUSTUP_HOME = 'D:\CodexData\Cache\rustup'
+$env:CARGO_TARGET_DIR = 'D:\CodexData\Artifacts\Synapse-P0\target'
+$env:PNPM_HOME = 'D:\CodexData\Cache\pnpm'
+$env:npm_config_cache = 'D:\CodexData\Cache\npm'
+$env:npm_config_store_dir = 'D:\CodexData\Cache\pnpm-store'
+$env:BUN_EXECUTABLE = 'D:\CodexData\Cache\synapse-bun\package\bin\bun.exe'
+$env:BUN_INSTALL = 'D:\CodexData\Cache\bun'
+$env:BUN_INSTALL_CACHE_DIR = 'D:\CodexData\Cache\bun-install'
+$env:BUN_RUNTIME_TRANSPILER_CACHE_PATH = 'D:\CodexData\Cache\bun-transpiler'
+$env:TAURI_TOOLS_DIR = 'D:\CodexData\Cache\tauri'
+$env:Path = "D:\CodexData\Cache\synapse-pnpm-bin;$env:CARGO_HOME\bin;$env:Path"
+pnpm install --frozen-lockfile --store-dir $env:npm_config_store_dir
+if ($LASTEXITCODE) { throw '依赖安装失败' }
+pnpm run build
+if ($LASTEXITCODE) { throw '前端或 MCP 构建失败' }
+cmd.exe /d /c 'call D:\CodexData\Cache\Synapse-MSVC\msvc\setup_x64.bat && pnpm run build:windows'
+if ($LASTEXITCODE) { throw 'Windows Release 构建失败' }
+```
+
+## 未决问题与门禁
+
+1. Antigravity 在此提交已经关闭入站、模型枚举及外部新建。用作发起端时可研究由主动发起的工具调用取回结果；用作执行端仍需允许的原生入口。四端 12 条有向闭环尚未成立。
+2. Windows Codex 的模型目录、创建、恢复和排队已经过本机验证。桌面路径不能保证指定模型／effort 的首轮执行。自动审批以 `blocked by policy` 拒绝了真实桌面唤醒测试命令，未观测空闲线程消费消息并产生下一回合。自动审批也拒绝了独立的 `--demo` GUI 启动检查；桌面窗口渲染未验收。上述两次拒绝均发生在命令执行前。
+3. Claude Code 桌面内置引擎能运行，CLI 的认证状态为未登录；Harness 的命令、URI、宿主进程和数据目录均未检出。这两端的在线插件唤醒保留为有源码与测试支持的能力，真实宿主收信、模型实用值及同 ID 回执待测。
+4. 基线只有消息级回信，Synapse 的分段等待、任务专属 Diff、结构化报告和自动审计均属后续实现。完整实施映射与逐端复验方法见[报告](docs/四端能力矩阵与模块改造映射报告.md)。该记录为 P0 存档时的验收结果。

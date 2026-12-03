@@ -1,0 +1,67 @@
+use super::store::{load, now, required, save};
+use super::{same, settings, Result, AGENTS};
+use rusqlite::{params, Transaction};
+use serde_json::{json, Value};
+use std::path::Path;
+use uuid::Uuid;
+
+pub(super) fn create(tx: &Transaction<'_>, root: &Path, actor: &Value, p: &Value) -> Result<Value> {
+    let agent = required(actor, "client")?;
+    let project = required(actor, "project")?;
+    let mid = p["message_id"].as_str().unwrap_or("");
+    let target = required(p, "target")?;
+    if target == agent || !AGENTS.contains(&target) || mid.is_empty() {
+        return Err("Invalid delegation or missing message ID".into());
+    }
+    let id = Uuid::new_v4().to_string();
+    let mut chain = json!([agent]);
+    let mut final_owner = actor.clone();
+    if let Some(parent) = p["parent_task_id"].as_str() {
+        let parent = load(tx, parent)?;
+        if !same(&parent["executor"], actor)
+            || parent["project"] != project
+            || !matches!(parent["state"].as_str(), Some("EXECUTING" | "REVISING"))
+        {
+            return Err("Parent task is not executing in this session".into());
+        }
+        chain = parent["chain"].clone();
+        final_owner = parent["final_owner"].clone();
+    }
+    if chain
+        .as_array()
+        .is_none_or(|a| a.contains(&json!(target)) || a.len() >= 4)
+    {
+        return Err("Handoff cycle or handoff limit".into());
+    }
+    chain.as_array_mut().unwrap().push(json!(target));
+    let mut task = json!({"task_id":id,"parent_task_id":p["parent_task_id"],"chain":chain,"final_owner":final_owner,
+            "project":project,"origin":actor,"reviewer":p.get("bound_reviewer").unwrap_or(actor),"executor":{"client":target,"sessionId":null,"project":project},
+            "task":required(p,"task")?,"acceptance":p["acceptance"],"title":p["title"],"requirement":p["requirement"],
+            "access":p["access"].as_str().unwrap_or("write"),"route":p["route"],"baseline_snapshot":null,"created_at":now(),"wait_mode":p["wait_mode"],"review":p["review"].as_bool().unwrap_or(true),
+            "repair_limit":settings(root,agent,None)?["repair_limit"].as_u64().unwrap_or(0).min(p["repair_rounds"].as_u64().unwrap_or(0)).min(3),
+            "round":0,"model_request":p["selection"],"model_status":"REQUESTED"});
+    if let Some(reviewer) = p.get("bound_reviewer") {
+        if super::scheduler::canonical_project(required(reviewer, "project")?)? != project {
+            return Err("Reviewer project mismatch".into());
+        }
+        task["reviewer"]["project"] = json!(project);
+    }
+    if let Some(id) = p["parent_task_id"].as_str() {
+        let mut parent = load(tx, id)?;
+        if !parent["children"].is_array() {
+            parent["children"] = json!([]);
+        }
+        parent["children"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!(task["task_id"]));
+        tx.execute(
+            "UPDATE tasks SET body=? WHERE id=?",
+            params![parent.to_string(), id],
+        )?;
+    }
+    save(tx, &mut task, "PLANNING")?;
+    save(tx, &mut task, "QUEUED")?;
+    super::scheduler::claim(tx, root, &mut task)?;
+    Ok(task)
+}

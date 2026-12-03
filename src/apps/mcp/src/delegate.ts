@@ -1,0 +1,104 @@
+import {
+  bare,
+  canonical,
+  selectModel,
+  returnMode,
+  waitSegment,
+} from "./binding.ts";
+import { deliver, watchQueue } from "./queue.ts";
+import { catalog, control, host } from "./task-bridge.ts";
+import { command, type Data } from "./native-clients.ts";
+
+export async function delegate(
+  p: Data,
+  actor: Data,
+  enabled: (agent: string) => boolean,
+  waitFor: (id: string) => Promise<Data>,
+) {
+  const installed = actor.client as string;
+  const ctl = (action: string, params: Data) => control(action, actor, params);
+  if (p.target === "claude") {
+    const auth = JSON.parse(
+      await command(
+        "claude",
+        ["auth", "status", "--json"],
+        actor.project,
+      ).catch(() => "{}"),
+    );
+    if (auth.loggedIn !== true)
+      throw Error("Claude Code CLI has no confirmed signed-in context");
+  }
+  const defaults = await control("defaults", undefined, {}, p.target);
+  const useClientDefault =
+    p.target === "codex" &&
+    (!p.model || p.model === "default") &&
+    !defaults.model &&
+    !p.effort &&
+    !defaults.effort;
+  const available = useClientDefault
+    ? ({} as Data)
+    : await catalog(p.target, actor.project, !!(p.effort ?? defaults.effort));
+  if (available.unavailable) throw Error(available.notice);
+  const choice = selectModel(available, p, defaults);
+  let wake = false;
+  if (["claude", "deepseek"].includes(installed) && p.wait_mode !== "await") {
+    const rows =
+      (await host("list_sessions", {}, actor).catch(() => ({}) as Data))
+        .sessions ?? [];
+    wake = rows.some(
+      (v: Data) =>
+        v.client === installed &&
+        bare(installed, v.id) === actor.sessionId &&
+        v.reachable === true,
+    );
+  }
+  let reviewer = actor;
+  if (
+    p.review !== false &&
+    p.reviewer !== "sender" &&
+    p.reviewer !== actor.client
+  ) {
+    if (
+      p.reviewer === p.target ||
+      !p.reviewer_session_id ||
+      !enabled(p.reviewer)
+    )
+      throw Error("Name an independent reviewer and exact session");
+    const available = (await host("list_sessions", {}, actor)).sessions ?? [];
+    const row = available.find(
+      (v: Data) =>
+        v.client === p.reviewer &&
+        bare(v.client, v.id) === bare(v.client, p.reviewer_session_id),
+    );
+    if (
+      !row ||
+      canonical(row.project) !== actor.project ||
+      !["deepseek", "claude"].includes(row.client) ||
+      row.reachable !== true
+    )
+      throw Error(
+        "Selected audit session has no live project-bound wake route",
+      );
+    reviewer = {
+      client: row.client,
+      sessionId: bare(row.client, row.id),
+      project: actor.project,
+      binding: "explicit reachable reviewer",
+    };
+  }
+  const mode = returnMode(p.wait_mode, wake);
+  const created = await ctl("create", {
+    ...p,
+    selection: choice,
+    route: available.route ?? null,
+    bound_reviewer: reviewer,
+    wait_mode: mode,
+  });
+  const id = created.task.task_id;
+  if (created.task.state === "QUEUED") watchQueue(id, actor);
+  else if (!created.duplicate)
+    void deliver(created.task, actor).catch(() => {});
+  return mode === "async"
+    ? { status: created.task.state, task_id: id, wait_mode: mode }
+    : waitSegment(id, () => waitFor(id));
+}
