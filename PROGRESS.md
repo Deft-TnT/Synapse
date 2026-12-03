@@ -16,7 +16,7 @@
 
 ## Synapse · 思脉 v0.3.0（2026-12-03）
 
-公开首个提交和发布标签指向 `3fdb4c6a`。GitHub 已将该提交的共同作者关联为 Deft-TnT 和 Codex。正式安装包的校验值随 GitHub Release 附件 `SHA256SUMS.txt` 发布。本机独立构建的签名安装包 SHA-256 为 `7de59e4ed6c79318d25a73aa78e7b1bdb692867be7ff41ea4d066b50ba48c195`。发布工具已实测拒绝改动一个字节的安装包。
+公开首个提交和发布标签指向 `3fdb4c6a`。GitHub 已将该提交的共同作者关联为 Deft-TnT 和 Codex。正式安装包的校验值随 GitHub Release 附件 `SHA256SUMS.txt` 发布。GitHub Actions 成功发布后已从公开下载地址回读安装包，并以应用内公钥验证附件。公开包 SHA-256 为 `2f822de42f40b2eba2024421120b44beef0ce175d9f88c59f31ca90a5f000cde`，Windows 实窗通过线上更新源确认“当前已是最新版本”。Windows CI 与跨平台 CI 均通过。本机独立构建的签名安装包 SHA-256 为 `7de59e4ed6c79318d25a73aa78e7b1bdb692867be7ff41ea4d066b50ba48c195`。发布工具已实测拒绝改动一个字节的安装包。
 
 - Antigravity 在 MCP roots、有效本地工作目录或显式 `project_path` 上绑定调用。已验证身份的新对话可通过 `wait_mode: "await"` 派发，未入索引时返回连接与任务专属的 `binding_token`。有冲突时显示候选会话；代码与审计报告仍按原 Task ID 和角色校验。四端 Skill 附派发、续等与回传速查。
 - 实际 Windows Codex CLI 在隔离配置和全新中文空目录运行 `thread/start`，返回新 ID 并回报同一目录。两个真实 MCP stdio 连接与 Rust SQLite 的集成测试使用模拟 Antigravity、Codex app-server 或 Harness，覆盖未索引发起、首次 turn、回传、审计与排队。真实登录 Antigravity 发起并消耗模型额度的全程仍待验证。
