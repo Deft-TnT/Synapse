@@ -127,6 +127,7 @@ pub(super) fn apply_layout(
     let err = |error: tauri::Error| error.to_string();
     if !visible || (label == "strip" && count == 0) {
         super::platform::visibility(window, false).map_err(err)?;
+        crate::activity::notify(window.app_handle(), label);
         return Ok(None);
     }
     let monitors = window.available_monitors().map_err(err)?;
@@ -169,6 +170,7 @@ pub(super) fn apply_layout(
     window.set_always_on_top(topmost).map_err(err)?;
     if !window.is_visible().map_err(err)? {
         super::platform::visibility(window, true).map_err(err)?;
+        crate::activity::notify(window.app_handle(), label);
     }
     Ok(Some(layout))
 }

@@ -6,7 +6,7 @@ exclude = ["src/apps/acp"]
 resolver = "2"
 
 [workspace.package]
-version = "0.3.1"
+version = "1.0.0"
 edition = "2021"
 rust-version = "1.90"
 license = "Apache-2.0"
@@ -47,3 +47,9 @@ tempfile = "3"
 # atomically (Open #51); see docs/tao-panel-patch.md.
 [patch.crates-io]
 tao = { git = "https://github.com/jazzenchen/tao", rev = "e5c8659a4b91a44e806bafcd63ece1f11fcba503" }
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

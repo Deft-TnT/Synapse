@@ -4,13 +4,13 @@ import { UpdateController, type Release } from "./update-state";
 const controller = new UpdateController();
 const setting = "synapse.checkUpdatesAtStartup";
 const auto = () => localStorage.getItem(setting) !== "false";
-const check = () =>
+export const checkUpdate = () =>
   controller.check(() => invoke<Release>("synapse_update_check"));
 let started = false;
 export function startupUpdate() {
   if (!started && isTauri()) {
     started = true;
-    if (auto()) void check();
+    if (auto()) void checkUpdate();
   }
 }
 export function SoftwareUpdate() {
@@ -40,7 +40,10 @@ export function SoftwareUpdate() {
             }}
           />
         </label>
-        <button disabled={busy || !isTauri()} onClick={() => void check()}>
+        <button
+          disabled={busy || !isTauri()}
+          onClick={() => void checkUpdate()}
+        >
           检查更新
         </button>
       </div>

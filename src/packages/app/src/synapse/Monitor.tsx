@@ -35,15 +35,35 @@ export const Icon = ({ id }: { id: string }) => (
 );
 export type Open = (id: string, session?: Session | string) => void;
 
-export function Quotas({ s, id }: { s: Snapshot | null; id: string }) {
+export function quotaLabel(q: Snapshot["quotas"][number]) {
+  if (q.windowDurationSeconds === 18_000 || /^(5h|5\s*小时)/i.test(q.name))
+    return "5 小时额度";
+  if (
+    q.windowDurationSeconds === 604_800 ||
+    /week|周/.test(q.name.toLowerCase())
+  )
+    return "每周额度";
+  return q.name;
+}
+
+export function Quotas({
+  s,
+  id,
+  active = true,
+}: {
+  s: Snapshot | null;
+  id: string;
+  active?: boolean;
+}) {
   const { quotas, balances, accounts } = readings(s, id);
   const [now, setNow] = useState(Date.now);
   const ticking = quotas.some((q) => !!q.resetAt);
   useEffect(() => {
-    if (!ticking) return;
+    if (!ticking || !active) return;
+    setNow(Date.now());
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, [ticking]);
+  }, [ticking, active]);
   const label = accounts[0]?.label?.trim();
   return (
     <div className="quotas">
@@ -63,7 +83,7 @@ export function Quotas({ s, id }: { s: Snapshot | null; id: string }) {
       {quotas.map((q) => (
         <div className="quota" key={q.id}>
           <div className="reading">
-            <span>{q.name}</span>
+            <span>{quotaLabel(q)}</span>
             <strong>
               {q.usedPercent == null
                 ? unknown
@@ -76,7 +96,7 @@ export function Quotas({ s, id }: { s: Snapshot | null; id: string }) {
             <progress
               max={100}
               value={Math.max(0, 100 - q.usedPercent)}
-              aria-label={q.name + "剩余额度"}
+              aria-label={quotaLabel(q) + "剩余量"}
             />
           )}
           <small>
@@ -177,10 +197,12 @@ export function AgentCard({
   s,
   id,
   open,
+  active,
 }: {
   s: Snapshot | null;
   id: string;
   open: Open;
+  active: boolean;
 }) {
   const [tone, label] = status(s, id),
     agent = agents.find((a) => a.id === id)!;
@@ -218,7 +240,7 @@ export function AgentCard({
           )}
         </span>
       </div>
-      <Quotas s={s} id={id} />
+      <Quotas s={s} id={id} active={active} />
       <TaskRows s={s} id={id} open={open} />
     </article>
   );
@@ -228,11 +250,13 @@ export function Monitor({
   open,
   refresh,
   busy,
+  active = true,
 }: {
   s: Snapshot | null;
   open: Open;
   refresh: () => void;
   busy: boolean;
+  active?: boolean;
 }) {
   const [filter, setFilter] = useState("all");
   const visible = monitoredAgents(s);
@@ -278,7 +302,10 @@ export function Monitor({
           ))}
         </select>
       </div>
-      <div className="agent-grid">
+      <div
+        className="agent-grid"
+        data-card-count={activeFilter === "all" ? visible.length : 1}
+      >
         {s && !visible.length && (
           <p className="empty-line">
             后台监控已全部关闭。请前往「设置 → 客户端」开启需要监控的客户端。
@@ -287,7 +314,7 @@ export function Monitor({
         {visible
           .filter((a) => activeFilter === "all" || a.id === activeFilter)
           .map((a) => (
-            <AgentCard key={a.id} id={a.id} s={s} open={open} />
+            <AgentCard key={a.id} id={a.id} s={s} open={open} active={active} />
           ))}
       </div>
       <footer>

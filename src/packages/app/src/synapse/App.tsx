@@ -12,6 +12,8 @@ import {
   Square,
   X,
 } from "lucide-react";
+import { useDesktopShell, initialTab, LoadingCards } from "./desktop-shell";
+import { useWindowActivity } from "../lib/use-window-activity";
 import { useHUD } from "../lib/use-hud";
 import { usePreferences } from "./preferences";
 import { Monitor, type Open } from "./Monitor";
@@ -20,6 +22,7 @@ import { brand, Settings } from "./Settings";
 import { Collaboration } from "./Collaboration";
 import { Strip, Notice } from "./Surfaces";
 import "./synapse.css";
+import "./refinements.css";
 
 const tabs = [
   ["monitor", "监控面板", Activity],
@@ -29,12 +32,26 @@ const tabs = [
 export default function App() {
   const surface = new URLSearchParams(location.search).get("surface") || "main";
   document.body.dataset.surface = surface;
+  const active = useWindowActivity(surface !== "notice");
   const p = usePreferences(),
-    { snapshot: s, error, refresh, act, loading } = useHUD();
-  const [tab, setTab] = useState("monitor"),
+    {
+      snapshot: s,
+      error,
+      refresh,
+      act,
+      loading,
+    } = useHUD({ active: active && (surface !== "notice" || !isTauri()) });
+  const [tab, setTab] = useState(initialTab),
     [info, setInfo] = useState(""),
     [busy, setBusy] = useState(false);
   const [version, setVersion] = useState("");
+  const shell = useDesktopShell(
+    surface === "main",
+    tab,
+    setTab,
+    refresh,
+    p.theme,
+  );
   useEffect(() => {
     if (surface === "main") startupUpdate();
     if (isTauri() && surface === "main")
@@ -149,7 +166,16 @@ export default function App() {
   const win = isTauri() ? getCurrentWindow() : null;
   return (
     <>
-      <header className="titlebar" data-tauri-drag-region>
+      <header
+        className="titlebar"
+        data-tauri-drag-region
+        onDoubleClick={(e) => {
+          if ((e.target as HTMLElement).closest("button, nav, select")) return;
+          // Tauri handles double-clicks on native drag regions.
+          if (!(e.target as HTMLElement).hasAttribute("data-tauri-drag-region"))
+            void win?.toggleMaximize();
+        }}
+      >
         <div className="brand" data-tauri-drag-region>
           <img src={brand} alt="" draggable={false} />
           <strong>
@@ -181,26 +207,38 @@ export default function App() {
           >
             <Square size={12} />
           </button>
-          <button aria-label="关闭至托盘" onClick={() => void win?.hide()}>
+          <button
+            aria-label="关闭至托盘"
+            onClick={() => {
+              if (win) void invoke("synapse_hide_main");
+            }}
+          >
             <X size={15} />
           </button>
         </div>
       </header>
-      <main className="workspace">
+      <main
+        className="workspace"
+        ref={shell.workspace}
+        onScroll={shell.saveScroll}
+      >
         {error && (
           <div className="error" role="alert">
             采集服务暂不可用 · {error}
           </div>
         )}
-        {tab === "monitor" ? (
+        {tab === "monitor" && !s && !error && loading ? (
+          <LoadingCards />
+        ) : tab === "monitor" ? (
           <Monitor
             s={s}
             open={open}
             busy={loading}
+            active={active}
             refresh={() => void refresh()}
           />
         ) : tab === "collaboration" ? (
-          <Collaboration s={s} open={open} />
+          <Collaboration s={s} open={open} active={active} />
         ) : (
           <Settings
             version={version}

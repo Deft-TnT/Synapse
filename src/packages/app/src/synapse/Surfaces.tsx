@@ -1,6 +1,7 @@
 import { summary } from "./privacy";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { GripVertical, X } from "lucide-react";
 import type { Snapshot } from "@agent-hud/protocol";
@@ -184,79 +185,52 @@ const outcomes: Record<string, string> = {
   limited: "额度受限",
 };
 export function Notice({ p, s, open }: Props) {
-  const [queue, setQueue] = useState<Completion[]>([]);
+  const native = isTauri();
+  const [current, setCurrent] = useState<Completion | null>(null);
+  const [preview, setPreview] = useState<Completion[]>([]);
   const boot = useRef(Date.now());
   const seen = useRef(new Set<string>());
   useEffect(() => {
-    if (!s) return;
-    const fresh: Completion[] = [];
-    for (const c of completions(s)) {
-      const k = completionKey(c);
-      if (Date.parse(c.at) < boot.current || seen.current.has(k)) continue;
-      seen.current.add(k);
-      if (p.notify) fresh.push(c);
+    if (native || !s) return;
+    const fresh = completions(s).filter((row) => {
+      const key = completionKey(row);
+      if (Date.parse(row.at) < boot.current || seen.current.has(key))
+        return false;
+      seen.current.add(key);
+      return p.notify;
+    });
+    if (fresh.length) setPreview((previous) => [...previous, ...fresh]);
+    else if (!p.notify)
+      setPreview((previous) => (previous.length ? [] : previous));
+  }, [native, s, p.notify]);
+  const item = p.notify ? (native ? current : preview[0]) : null;
+  const next = useCallback(() => {
+    if (!native) {
+      setPreview((previous) => previous.slice(1));
+      return;
     }
-    if (fresh.length) setQueue((q) => [...q, ...fresh]);
-    if (!p.notify) setQueue((q) => (q.length ? [] : q));
-  }, [s?.sessions, s?.islandEvents, p.notify]);
-  const cursor = useRef(0);
+    if (!current) return;
+    void invoke<Completion | null>("synapse_notice", { dismiss: current.id })
+      .then(setCurrent)
+      .catch(console.error);
+  }, [current, native]);
   useEffect(() => {
     if (!isTauri()) return;
-    let live = true,
-      busy = false;
-    const read = async () => {
-      if (busy) return;
-      busy = true;
-      try {
-        type Event = {
-          seq: number;
-          task_id: string;
-          state: string;
-          at: number;
-          started_at?: number;
-          project: string;
-          title: string;
-          executor: { client: string; sessionId: string };
-        };
-        const events = await invoke<Event[]>("collaboration_events", {
-          since: boot.current,
-          cursor: cursor.current,
-        });
-        if (!live || !events.length) return;
-        cursor.current = events[events.length - 1].seq;
-        if (p.notify)
-          setQueue((q) => [
-            ...q,
-            ...events.map((e) => ({
-              id: e.task_id + "-" + e.seq,
-              source: e.executor.client,
-              sessionId: e.executor.sessionId,
-              turnId: undefined,
-              outcome: e.state,
-              at: new Date(e.at).toISOString(),
-              startedAt: e.started_at
-                ? new Date(e.started_at).toISOString()
-                : undefined,
-              title: e.title,
-              project: e.project,
-            })),
-          ]);
-      } catch {
-        /* Retry the same cursor when the host returns. */
-      } finally {
-        busy = false;
-      }
-    };
-    void read();
-    const timer = setInterval(read, 1000);
+    let alive = true;
+    const read = () =>
+      invoke<Completion | null>("synapse_notice")
+        .then((v) => {
+          if (alive) setCurrent(v);
+        })
+        .catch(console.error);
+    const subscription = listen("synapse:notice", () => void read());
+    void subscription.then(read);
     return () => {
-      live = false;
-      clearInterval(timer);
+      alive = false;
+      void subscription.then((unlisten) => unlisten());
     };
-  }, [p.notify]);
-  const item = p.notify ? queue[0] : null;
+  }, []);
   useLayout(p, false, !!item);
-  const next = useCallback(() => setQueue((q) => q.slice(1)), []);
   useEffect(() => {
     if (!item) return;
     const id = setTimeout(next, p.timeout * 1000);

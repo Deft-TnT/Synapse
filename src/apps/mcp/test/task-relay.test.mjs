@@ -36,7 +36,7 @@ for (const [origin, target] of [
       skip:
         !existsSync(engine) &&
         "Build the Rust engine first (pnpm test runs Cargo first).",
-      timeout: 65_000,
+      timeout: 115_000,
     },
     async (t) => {
       const root = mkdtempSync(join(tmpdir(), "synapse-relay-"));
@@ -123,10 +123,24 @@ for (const [origin, target] of [
         return answer.structuredContent;
       };
       const tools = (await sender.listTools()).tools;
-      assert.equal(tools.filter((v) => v.name === "list_sessions").length, 1);
-      assert.ok(
-        !tools.some((v) => ["hud_sessions", "get_hud"].includes(v.name)),
-      );
+      assert.deepEqual(tools.map((v) => v.name).sort(), [
+        "await_task_result",
+        "cancel_task",
+        "delegate_task",
+        "get_agent_quota",
+        "get_available_models",
+        "get_default_model",
+        "get_task_status",
+        "list_agents",
+        "list_sessions",
+        "open_agent_session",
+        "report_blocker",
+        "request_revision",
+        "submit_result",
+        "submit_review",
+      ]);
+      const wait = tools.find((v) => v.name === "await_task_result");
+      assert.equal(wait.inputSchema.properties.wait_ms.maximum, 25_000);
       const task = {
         message_id: "one",
         target,
@@ -137,10 +151,18 @@ for (const [origin, target] of [
         acceptance: ["change exists"],
         wait_mode: "await",
       };
+      if (target === "deepseek") {
+        for (const key of ["title", "requirement", "acceptance"])
+          delete task[key];
+        task.access = "read";
+        task.review = false;
+        delete task.message_id;
+      }
       if (origin === "deepseek" && process.platform === "win32")
         task.project_path = "\\\\?\\" + project.toUpperCase();
       const first = await call(sender, "delegate_task", task);
       assert.equal(first.status, "RUNNING");
+      assert.ok(first.message_id);
       const id = first.task_id,
         key = { task_id: id, binding_token: first.binding_token };
       assert.match(first.binding_token, /^[a-f0-9-]{36}$/);
@@ -179,7 +201,7 @@ for (const [origin, target] of [
           ).task.state,
           "QUEUED",
         );
-      writeFileSync(join(project, "delta"), "new");
+      if (target === "codex") writeFileSync(join(project, "delta"), "new");
       const report = {
         work: "fixture",
         files: ["delta"],
@@ -195,21 +217,29 @@ for (const [origin, target] of [
       });
       if (target === "codex") writeFileSync(join(root, "finish-1"), "");
       const resumed = await call(sender, "await_task_result", key);
-      assert.equal(resumed.task.state, "REVIEWING");
-      assert.equal(resumed.task.scoped_diff.files[0].path, "delta");
+      if (target === "codex") {
+        assert.equal(resumed.task.state, "REVIEWING");
+        assert.equal(resumed.task.scoped_diff.files[0].path, "delta");
+      } else {
+        assert.equal(resumed.task.state, "COMPLETED");
+        assert.equal(resumed.task.scoped_diff.files.length, 0);
+      }
       assert.equal(
         (await call(sender, "get_task_status", { task_id: id })).task.report
           .work,
         "fixture",
       );
-      const done = await call(sender, "submit_review", {
-        ...key,
-        message_id: "audit",
-        audit: { passed: true, checks: ["inspected delta"], findings: [] },
-      });
-      assert.equal(done.task.state, "COMPLETED");
+      if (target === "codex") {
+        const done = await call(sender, "submit_review", {
+          ...key,
+          message_id: "audit",
+          audit: { passed: true, checks: ["inspected delta"], findings: [] },
+        });
+        assert.equal(done.task.state, "COMPLETED");
+      }
       const retry = await call(sender, "delegate_task", {
         ...task,
+        message_id: first.message_id,
         project_path: project,
       });
       assert.equal(retry.task_id, id);

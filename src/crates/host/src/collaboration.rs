@@ -3,12 +3,15 @@ use std::path::PathBuf;
 use synapse_collaboration as core;
 use tauri::WebviewWindow;
 
-fn root(demo: bool) -> Result<PathBuf, String> {
+pub(crate) fn directory(demo: bool) -> Result<PathBuf, String> {
     let mut r = agent_hud_runtime::local_tools_directory()?;
     if demo {
         r = r.join("demo-run");
     }
-    r = r.join("collaboration");
+    Ok(r.join("collaboration"))
+}
+fn root(demo: bool) -> Result<PathBuf, String> {
+    let r = directory(demo)?;
     agent_hud_runtime::delivery::private_dir(&r).map_err(|e| e.to_string())?;
     Ok(r)
 }
@@ -20,6 +23,21 @@ pub(crate) async fn collaboration_tasks(
     tauri::async_runtime::spawn_blocking(move || core::rows(&dir).map_err(|e| e.to_string()))
         .await
         .map_err(|e| e.to_string())?
+}
+#[tauri::command]
+pub(crate) async fn collaboration_archive_completed(
+    window: WebviewWindow,
+    mode: tauri::State<'_, crate::AppState>,
+) -> Result<usize, String> {
+    if window.label() != "main" {
+        return Err("请在主窗口清理协作记录".into());
+    }
+    let dir = root(mode.demo)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        core::archive_completed(&dir).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 #[tauri::command]
 pub(crate) async fn collaboration_events(

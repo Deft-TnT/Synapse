@@ -11,7 +11,13 @@ pub(crate) fn handle(window: &Window, event: &WindowEvent) {
         }
         if window.label() == "main" {
             api.prevent_close();
-            let _ = window.hide();
+            if agent_hud_runtime::product::selected() {
+                if let Some(webview) = window.app_handle().get_webview_window("main") {
+                    crate::synapse::main_window::hide(&webview);
+                }
+            } else {
+                let _ = window.hide();
+            }
             return;
         }
         if auxiliary::closes(window.label()) {
@@ -24,6 +30,7 @@ pub(crate) fn handle(window: &Window, event: &WindowEvent) {
         let _ = window.hide();
         activity::notify(window.app_handle(), window.label());
     } else if let WindowEvent::Destroyed = event {
+        activity::forget(window.app_handle(), window.label());
         if auxiliary::closes(window.label()) || web_sign_in::foreign(window.label()) {
             shell::windows_changed(window.app_handle());
         }

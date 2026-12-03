@@ -9,7 +9,7 @@ use std::path::Path;
 
 // Internal to the authenticated local relay. Start parameters come from
 // the durable reservation, never from the MCP caller's tool arguments.
-pub fn deepseek_start(root: &Path, request: &Value) -> Result<StartRequest> {
+pub fn deepseek_start(root: &Path, request: &Value) -> Result<(StartRequest, Option<String>)> {
     let agent = authenticate(root, request)?;
     let task = load(&db(root)?, required(request, "task_id")?)?;
     let origin = &task["origin"];
@@ -23,15 +23,18 @@ pub fn deepseek_start(root: &Path, request: &Value) -> Result<StartRequest> {
     {
         return Err("Synapse has no matching, unstarted DeepSeek dispatch for this project".into());
     }
-    Ok(StartRequest {
-        provider: Provider::DeepSeek,
-        request_id: required(&task, "task_id")?.to_owned(),
-        text: prompt(&task, false),
-        folder: project.to_owned(),
-        title: task["title"].as_str().map(str::to_owned),
-        model: task["model_request"]["model"].as_str().map(str::to_owned),
-        reasoning_effort: task["model_request"]["effort"].as_str().map(str::to_owned),
-    })
+    Ok((
+        StartRequest {
+            provider: Provider::DeepSeek,
+            request_id: required(&task, "task_id")?.to_owned(),
+            text: prompt(&task, false),
+            folder: project.to_owned(),
+            title: task["title"].as_str().map(str::to_owned),
+            model: task["model_request"]["model"].as_str().map(str::to_owned),
+            reasoning_effort: task["model_request"]["effort"].as_str().map(str::to_owned),
+        },
+        task["resume_session_id"].as_str().map(str::to_owned),
+    ))
 }
 
 // The relay supplies the exact native identity from the host, even if the

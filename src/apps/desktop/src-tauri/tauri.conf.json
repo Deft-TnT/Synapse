@@ -2,18 +2,19 @@
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Synapse",
   "mainBinaryName": "Synapse",
-  "version": "0.3.1",
+  "version": "1.0.0",
   "identifier": "app.synapse.desktop",
   "build": {
     "beforeDevCommand": "pnpm run dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "node ../../tooling/package-resources.mjs && pnpm run build",
+    "beforeBuildCommand": "node ../../tooling/package-resources.mjs --synapse && pnpm run build",
     "frontendDist": "../dist"
   },
   "app": {
     "windows": [
       {
         "label": "main",
+        "visible": false,
         "title": "Synapse",
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
@@ -26,6 +27,7 @@
       },
       {
         "label": "strip",
+        "create": false,
         "title": "Synapse",
         "url": "index.html?surface=strip",
         "width": 196,
@@ -42,6 +44,7 @@
       },
       {
         "label": "notice",
+        "create": false,
         "title": "Synapse",
         "url": "index.html?surface=notice",
         "width": 326,

@@ -7,7 +7,7 @@ import { agents, type Preferences, unknown } from "./state";
 import { update } from "./preferences";
 import { Icon } from "./Monitor";
 import type { Snapshot } from "@agent-hud/protocol";
-import brand from "@agent-hud/ui/assets/synapse.png";
+import brand from "@agent-hud/ui/assets/synapse-128.png";
 
 import { CollaborationSettings } from "./CollaborationSettings";
 export { brand };
@@ -289,7 +289,7 @@ export function Settings({
           <small>收起至系统托盘</small>
         </Row>
       </section>
-      <section className="settings-group">
+      <section className="settings-group" id="synapse-about">
         <h3>关于与软件更新</h3>
         <div className="about">
           <img src={brand} alt="" />

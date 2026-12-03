@@ -1,11 +1,14 @@
 pub(crate) mod geometry;
+pub(crate) mod main_window;
+pub(crate) mod notices;
 #[cfg(windows)]
 #[path = "synapse/windows.rs"]
 pub(crate) mod platform;
 #[cfg(not(windows))]
 #[path = "synapse/unix.rs"]
 pub(crate) mod platform;
-use geometry::{apply_layout, Point};
+pub(crate) mod surfaces;
+use geometry::Point;
 use serde_json::{json, Value};
 use tauri::{
     menu::{Menu, MenuItem},
@@ -44,6 +47,18 @@ pub(crate) async fn desktop_preferences(
     patch: Option<serde_json::Map<String, Value>>,
 ) -> Result<Value, String> {
     save_preferences(&app, &state, patch)
+}
+
+pub(crate) fn observe_notices(app: &tauri::AppHandle, snapshot: &Value, changed: bool) {
+    if agent_hud_runtime::product::selected() {
+        notices::observe(app, snapshot, changed);
+    }
+}
+
+pub(crate) fn theme(app: &tauri::AppHandle) -> Option<String> {
+    let prefs = app.try_state::<DesktopPrefs>()?;
+    let saved = prefs.inner.lock().unwrap_or_else(|e| e.into_inner());
+    saved.1.get("theme")?.as_str().map(str::to_owned)
 }
 
 fn strip_settings(p: &Value) -> (u32, Option<Point>, bool) {
@@ -98,10 +113,10 @@ fn save_preferences(
         let payload = json!({"revision":saved.0,"values":saved.1});
         drop(saved);
         if layout_changed {
-            if let Some(window) = app.get_webview_window("strip") {
-                let (count, anchor, topmost) = strip_settings(&payload["values"]);
-                apply_layout(&window, anchor, count, false, count > 0, topmost)?;
-            }
+            surfaces::reconcile_strip(app)?;
+        }
+        if payload["values"]["notify"] == false {
+            notices::dismiss_all(app);
         }
         app.emit("synapse:desktop-preferences", &payload)
             .map_err(|e| e.to_string())?;
@@ -111,19 +126,11 @@ fn save_preferences(
     }
 }
 
-/// Restore a native strip even if WebView2 postpones the hidden page's first paint.
 pub(crate) fn restore_strip(app: &tauri::AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let Some(window) = app.get_webview_window("strip") else {
-            return;
-        };
-        let prefs = app.state::<DesktopPrefs>();
-        let saved = prefs.inner.lock().unwrap_or_else(|e| e.into_inner());
-        let (count, anchor, topmost) = strip_settings(&json!(&saved.1));
-        drop(saved);
-        if let Err(error) = apply_layout(&window, anchor, count, false, count > 0, topmost) {
-            eprintln!("Synapse floating window: {error}");
+        if let Err(error) = surfaces::reconcile_strip(&app) {
+            eprintln!("恢复悬浮条失败 {error}");
         }
     });
 }
@@ -132,8 +139,9 @@ pub(crate) fn install_tray(app: &tauri::App) -> tauri::Result<()> {
     let menu = Menu::new(app)?;
     for (id, name) in [
         ("main", "打开 Synapse"),
-        ("restore", "恢复桌面悬浮条"),
-        ("refresh", "刷新监控"),
+        ("strip", "显示或隐藏悬浮条"),
+        ("theme", "切换主题"),
+        ("updates", "检查更新"),
         ("quit", "退出 Synapse"),
     ] {
         menu.append(&MenuItem::with_id(app, id, name, true, None::<&str>)?)?;
@@ -161,30 +169,46 @@ pub(crate) fn install_tray(app: &tauri::App) -> tauri::Result<()> {
         .menu(&menu)
         .on_menu_event(|app, event| match event.id.as_ref() {
             "main" => crate::auxiliary::show(app),
-            "restore" => {
-                let ids: Vec<_> = agent_hud_runtime::product::agents()
-                    .iter()
-                    .map(|a| a.id)
-                    .collect();
-                let patch = serde_json::Map::from_iter([
-                    ("bar".into(), json!(true)),
-                    ("visible".into(), json!(ids)),
-                ]);
+            "strip" | "theme" => {
+                let toggle_strip = event.id.as_ref() == "strip";
                 let app = app.clone();
-                tauri::async_runtime::spawn_blocking(move || {
-                    if let Err(error) =
-                        save_preferences(&app, &app.state::<DesktopPrefs>(), Some(patch))
-                    {
-                        eprintln!("恢复悬浮条失败 {error}");
-                    }
-                });
+                tauri::async_runtime::spawn_blocking(move || toggle_from_tray(&app, toggle_strip));
             }
-            "refresh" => crate::auxiliary::refresh_data(app),
+            "updates" => crate::auxiliary::show_settings_page(app, "updates".into()),
             "quit" => app.exit(0),
             _ => {}
         })
         .build(app)?;
     Ok(())
+}
+
+fn toggle_from_tray(app: &tauri::AppHandle, toggle_strip: bool) {
+    let prefs = app.state::<DesktopPrefs>();
+    let saved = prefs.inner.lock().unwrap_or_else(|e| e.into_inner());
+    let values = json!(&saved.1);
+    drop(saved);
+    let patch = if toggle_strip {
+        let on = strip_settings(&values).0 > 0;
+        let mut patch = serde_json::Map::from_iter([("bar".into(), json!(!on))]);
+        if !on && values["visible"].as_array().is_some_and(Vec::is_empty) {
+            let ids: Vec<_> = agent_hud_runtime::product::agents()
+                .iter()
+                .map(|a| a.id)
+                .collect();
+            patch.insert("visible".into(), json!(ids));
+        }
+        patch
+    } else {
+        let next = match values["theme"].as_str() {
+            Some("light") => "dark",
+            Some("dark") => "system",
+            _ => "light",
+        };
+        serde_json::Map::from_iter([("theme".into(), json!(next))])
+    };
+    if let Err(error) = save_preferences(app, &prefs, Some(patch)) {
+        eprintln!("保存托盘设置失败 {error}");
+    }
 }
 
 /// Only the main settings window can save a launcher. Other surfaces can

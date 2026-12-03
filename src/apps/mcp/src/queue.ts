@@ -56,6 +56,7 @@ export async function deliver(t: Data, actor: Data) {
       notify,
       undefined,
       t.access === "read",
+      t.resume_session_id ?? undefined,
     );
     await ctl("accepted", {
       task_id: id,

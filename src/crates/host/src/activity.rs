@@ -105,9 +105,7 @@ pub(crate) fn publish<S: Serialize + ?Sized>(app: &tauri::AppHandle, event: &str
         })
         .unwrap_or_default();
     let filter = |target: &tauri::EventTarget| match target {
-        tauri::EventTarget::WebviewWindow { label } => {
-            matches!(label.as_str(), "main" | "strip" | "notice") || !inactive.contains(label)
-        }
+        tauri::EventTarget::WebviewWindow { label } => !inactive.contains(label),
         _ => false,
     };
     if event == "hud:snapshot" {

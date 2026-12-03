@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   bare,
   canonical,
@@ -16,6 +17,22 @@ export async function delegate(
   enabled: (agent: string) => boolean,
   waitFor: (id: string) => Promise<Data>,
 ) {
+  const lightweight = p.access === "read" && p.review === false;
+  if (
+    !lightweight &&
+    (!p.title || !p.requirement || !p.acceptance || !p.message_id)
+  )
+    throw Error(
+      "请为开发或审计任务提供 title、requirement、acceptance、message_id",
+    );
+  p = {
+    ...p,
+    title:
+      p.title ?? Array.from(p.task.replace(/\s+/g, " ")).slice(0, 64).join(""),
+    requirement: p.requirement ?? "仅执行指定的只读任务",
+    acceptance: p.acceptance ?? ["回答问题并注明依据或无法验证的部分"],
+    message_id: p.message_id ?? randomUUID(),
+  };
   const installed = actor.client as string;
   const ctl = (action: string, params: Data) => control(action, actor, params);
   if (p.target === "claude") {
@@ -29,7 +46,9 @@ export async function delegate(
     if (auth.loggedIn !== true)
       throw Error("Claude Code CLI has no confirmed signed-in context");
   }
-  const defaults = await control("defaults", undefined, {}, p.target);
+  const defaults = p.continue_task_id
+    ? await ctl("continuation", p)
+    : await control("defaults", undefined, {}, p.target);
   const useClientDefault =
     p.target === "codex" &&
     (!p.model || p.model === "default") &&
@@ -105,7 +124,9 @@ export async function delegate(
   if (created.task.state === "QUEUED") watchQueue(id, actor);
   else if (!created.duplicate)
     void deliver(created.task, actor).catch(() => {});
-  return mode === "async"
-    ? { status: created.task.state, task_id: id, wait_mode: mode }
-    : waitSegment(id, () => waitFor(id));
+  const result =
+    mode === "async"
+      ? { status: created.task.state, wait_mode: mode }
+      : await waitSegment(id, () => waitFor(id));
+  return { ...result, task_id: id, message_id: p.message_id };
 }

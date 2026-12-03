@@ -1,3 +1,4 @@
+import { maxWaitMs } from "./task-wait.ts";
 import * as z from "zod/v4";
 import type { StandardSchemaWithJSON } from "@modelcontextprotocol/server";
 import type { Data } from "./native-clients.ts";
@@ -46,15 +47,16 @@ export const schemas = {
   delegate_task: z.object({
     ...workspace,
     ...confirmation,
-    message_id: str.max(128),
+    message_id: str.max(128).optional(),
     target: agent,
     reviewer: z.union([agent, z.literal("sender")]).default("sender"),
     reviewer_session_id: str.optional(),
     access: z.enum(["read", "write"]).default("write"),
     task: str,
-    requirement: str,
-    title: str,
-    acceptance: z.array(str).min(1),
+    requirement: str.optional(),
+    title: str.optional(),
+    acceptance: z.array(str).min(1).optional(),
+    continue_task_id: taskId.optional(),
     parent_task_id: taskId.optional(),
     model: str.optional(),
     effort: str.optional(),
@@ -64,7 +66,7 @@ export const schemas = {
   }),
   await_task_result: z.object({
     ...id,
-    wait_ms: z.number().int().min(0).max(8000).optional(),
+    wait_ms: z.number().int().min(0).max(maxWaitMs).optional(),
   }),
   get_task_status: z.object(id),
   submit_result: z.object({ ...mutation, report }),
@@ -107,7 +109,12 @@ export function collaborationInput(
           : { issues: result.error.issues };
       },
       jsonSchema: {
-        input: () => z.toJSONSchema(checked, { io: "input" }),
+        input: () => {
+          // Tool schemas are embedded documents. Omit the repeated dialect URI.
+          const input = z.toJSONSchema(checked, { io: "input" });
+          delete input.$schema;
+          return input;
+        },
         output: () => z.toJSONSchema(checked),
       },
     },

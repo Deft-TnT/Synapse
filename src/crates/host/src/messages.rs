@@ -130,9 +130,13 @@ impl AgentMessages {
     pub(crate) fn start_delegated_deepseek(
         &self,
         request: StartRequest,
+        resume: Option<&str>,
     ) -> delivery::Result<StartReceipt> {
         let starts = self.lock().delegated_deepseek_starts();
-        starts.start_delegated_deepseek(request)
+        match resume {
+            Some(session) => starts.resume_delegated_deepseek(request, session),
+            None => starts.start_delegated_deepseek(request),
+        }
     }
 
     /// One tool call from the relay: `{name, arguments, caller}`. Its words

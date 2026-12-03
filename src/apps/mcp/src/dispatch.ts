@@ -18,6 +18,7 @@ export async function dispatch(
   notify: (s: string, m: string) => void,
   native = { cliStart, codexStart, conversation },
   readOnly = false,
+  resume?: string,
 ) {
   let receipt: Data;
   if (target === "codex")
@@ -25,12 +26,16 @@ export async function dispatch(
       project,
       text,
       choice,
-      undefined,
+      resume,
       notify,
       readOnly ? "read-only" : undefined,
       title,
     );
   else if (target === "antigravity" && route === "service") {
+    if (resume)
+      throw new DeliveryRefused(
+        "Antigravity 此授权入口暂不支持续接，请使用 agy CLI",
+      );
     const data = await native.conversation("CreateConversation", {
       projectId: process.env.ANTIGRAVITY_PROJECT_ID,
       title,
@@ -45,7 +50,7 @@ export async function dispatch(
   } else if (target === "deepseek") {
     const data = await host("synapse_start_deepseek", { task_id: id });
     if (data.delivered === false)
-      throw new DeliveryRefused(data.reason || "DeepSeek Harness 拒绝创建会话");
+      throw new DeliveryRefused(data.reason || "DeepSeek Harness 拒绝投递");
     if (data.delivered !== true)
       throw Error(
         data.reason || "DeepSeek Harness 尚未确认首条消息，任务未自动重发",
@@ -57,9 +62,11 @@ export async function dispatch(
       project,
       text,
       choice,
-      undefined,
+      resume,
       notify,
     );
   if (!receipt.session_id) throw Error("Missing native session receipt");
-  return { ...receipt, session_id: bare(target, receipt.session_id) };
+  const session = bare(target, receipt.session_id);
+  if (resume && session !== resume) throw Error("客户端返回了不同的执行会话");
+  return { ...receipt, session_id: session };
 }

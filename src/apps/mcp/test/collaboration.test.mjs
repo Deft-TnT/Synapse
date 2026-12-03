@@ -296,3 +296,40 @@ test("only a matching rollout session and executed turn verifies Codex; authoriz
     else process.env.ANTIGRAVITY_LS_ADDRESS = original;
   }
 });
+
+test("dispatch resumes the exact native Codex, Claude and DeepSeek sessions", async () => {
+  for (const target of ["codex", "claude", "deepseek"]) {
+    const calls = [];
+    const native = {
+      codexStart: async (...args) => {
+        calls.push(args[3]);
+        return { session_id: args[3] };
+      },
+      cliStart: async (...args) => {
+        calls.push(args[4]);
+        return { session_id: args[4] };
+      },
+    };
+    const receipt = await dispatch(
+      target,
+      "fixture",
+      "next iteration",
+      "next",
+      "new-task",
+      { model: "previous", effort: "high" },
+      "",
+      async (name, args) => {
+        assert.equal(name, "synapse_start_deepseek");
+        assert.equal(args.task_id, "new-task");
+        calls.push("native-old");
+        return { delivered: true, sessionId: "deepseek:native-old" };
+      },
+      () => {},
+      native,
+      false,
+      "native-old",
+    );
+    assert.equal(receipt.session_id, "native-old");
+    assert.deepEqual(calls, ["native-old"]);
+  }
+});

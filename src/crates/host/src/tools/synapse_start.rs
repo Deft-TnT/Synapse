@@ -17,7 +17,7 @@ pub(super) fn start(
         return refused("请启用 DeepSeek Harness 的会话投递。");
     }
     let root = data.join("collaboration");
-    let request = synapse_collaboration::dispatch::deepseek_start(&root, params)
+    let (request, resume) = synapse_collaboration::dispatch::deepseek_start(&root, params)
         .map_err(|error| error.to_string())?;
     let providers = published["providers"]
         .as_array()
@@ -32,8 +32,29 @@ pub(super) fn start(
     {
         return refused("发起端或 DeepSeek Harness 未在设置中启用。");
     }
+    if let Some(session) = resume.as_deref() {
+        let moved = published["sessions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|row| {
+                row["source"] == "deepseek"
+                    && row["id"]
+                        .as_str()
+                        .is_some_and(|id| id.strip_prefix("deepseek:").unwrap_or(id) == session)
+                    && row["cwd"]
+                        .as_str()
+                        .and_then(|folder| {
+                            agent_hud_runtime::delivery::project_key(Path::new(folder)).ok()
+                        })
+                        .is_some_and(|current| current != request.folder)
+            });
+        if moved {
+            return refused("DeepSeek Harness 原执行会话已关联其他项目。");
+        }
+    }
     let messages = messages.ok_or("协作投递服务正在加载")?;
-    let reply = match messages.start_delegated_deepseek(request) {
+    let reply = match messages.start_delegated_deepseek(request, resume.as_deref()) {
         Ok(r) => json!({
             "delivered": match r.state.as_str() { "started" => Some(true), "rejected" => Some(false), _ => None },
             "sessionId":r.session_id,

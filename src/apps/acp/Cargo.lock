@@ -53,7 +53,7 @@ dependencies = [
 
 [[package]]
 name = "agent-hud-acp"
-version = "0.3.1"
+version = "1.0.0"
 dependencies = [
  "agent-client-protocol",
  "async-io",

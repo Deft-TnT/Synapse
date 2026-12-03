@@ -136,6 +136,7 @@ export async function codexStart(
       session_id: id,
       turn_id: turnId,
       rollout: data.thread.path,
+      accepted_model: data.model,
       route: "app-server",
       ...(projectId ? { project_id: projectId } : {}),
     };

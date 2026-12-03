@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, copyFileSync, chmodSync } from "node:fs";
+import { mkdirSync, copyFileSync, chmodSync, rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join, resolve } from "node:path";
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -37,7 +37,9 @@ const targetDirectory = process.env.CARGO_TARGET_DIR
   : join(root, "target");
 // The ACP helper is a workspace of its own (src/apps/acp/Cargo.toml), built
 // into the same target folder.
-for (const [name, ...source] of [
+const synapseWindows =
+  platform === "windows" && process.argv.includes("--synapse");
+const helpers = [
   ["agent-hud-engine", "-p", "agent-hud-engine"],
   [
     "agent-hud-acp",
@@ -47,7 +49,11 @@ for (const [name, ...source] of [
     "--target-dir",
     targetDirectory,
   ],
-]) {
+];
+if (synapseWindows) rmSync(join(output, "agent-hud-acp.exe"), { force: true });
+for (const [name, ...source] of synapseWindows
+  ? helpers.slice(0, 1)
+  : helpers) {
   run("cargo", [
     "build",
     ...source,
@@ -67,6 +73,7 @@ for (const [name, ...source] of [
 run(process.env.BUN_EXECUTABLE ?? "bun", [
   "build",
   "--compile",
+  "--minify",
   `--target=bun-${platform}-${arch}`,
   "src/apps/mcp/src/index.ts",
   "--outfile",

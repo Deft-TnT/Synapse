@@ -31,23 +31,27 @@ export function registerCollaboration(server: McpServer) {
     ready = control("connected").then(resume, () => false);
   };
   const binding = connectionBinding(server, installed);
-  const descriptions: Record<string, string> = {
-    delegate_task:
-      "Dispatch an explicitly requested cross-client handoff. Reuse message_id on retry. Return may require await_task_result.",
-    submit_result:
-      "Submit the executor report. Synapse captures the actual workspace delta.",
-    submit_review:
-      "Record independent read-only checks in the original review session.",
-    request_revision: "Send authorized repairs to the bound executor.",
-    await_task_result: "Wait for one bounded segment. Continue on RUNNING.",
-    get_task_status: "Read this session's durable collaboration record.",
-    report_blocker: "Record an execution blocker.",
+  const descriptions: Record<keyof typeof schemas, string> = {
+    list_agents: "List clients and capabilities.",
+    list_sessions: "Find project sessions.",
+    open_agent_session: "Open a client session.",
+    get_agent_quota: "Read current quota.",
+    get_available_models: "List models and efforts.",
+    get_default_model: "Read model defaults.",
+    delegate_task: "Delegate or continue a task; reuse message_id on retry.",
+    await_task_result: "Wait one segment; repeat on RUNNING.",
+    get_task_status: "Read a bound task.",
+    submit_result: "Submit work and capture its diff.",
+    submit_review: "Submit an independent audit.",
+    request_revision: "Request repairs in the original session.",
+    cancel_task: "Cancel one handoff.",
+    report_blocker: "Record a blocker.",
   };
   for (const [name, schema] of Object.entries(schemas)) {
     server.registerTool(
       name,
       {
-        description: descriptions[name] ?? name.replaceAll("_", " "),
+        description: descriptions[name as keyof typeof schemas],
         inputSchema: collaborationInput(schema),
       },
       async (input, context) => {

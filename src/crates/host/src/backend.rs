@@ -44,6 +44,9 @@ impl Backend {
             .latest_snapshot
             .write()
             .unwrap_or_else(PoisonError::into_inner) = self.snapshot.clone();
+        if let Some(snapshot) = &self.snapshot {
+            crate::synapse::observe_notices(app, snapshot, changed);
+        }
         if changed || recovered {
             if let (Some(tools), Some(snapshot)) = (&self.tools, &self.snapshot) {
                 tools.keep_host_tools(snapshot);
@@ -68,6 +71,9 @@ impl Backend {
     /// A pass that changed nothing the snapshot shows: the cached one stays,
     /// and the windows and the menu bar get only the time.
     pub(crate) fn keep_snapshot(&mut self, app: &tauri::AppHandle) {
+        if let Some(snapshot) = &self.snapshot {
+            crate::synapse::observe_notices(app, snapshot, false);
+        }
         if self.error.take().is_some() {
             self.publish_snapshot(app);
         } else if let Some(snapshot) = &self.snapshot {

@@ -35,7 +35,24 @@ const snapshot = {
     row("b", "并发任务 B"),
   ],
   providers: registry.map((a) => ({ ...a, enabled: true, detected: true })),
-  quotas: [],
+  quotas: [
+    {
+      id: "codex-five",
+      name: "5h limit",
+      vendor: "codex",
+      windowDurationSeconds: 18000,
+      usedPercent: 43,
+      resetAt: null,
+    },
+    {
+      id: "codex-week",
+      name: "Weekly limit",
+      vendor: "codex",
+      windowDurationSeconds: 604800,
+      usedPercent: 20,
+      resetAt: null,
+    },
+  ],
   billing: [],
   connection: {},
   islandEvents: { items: [] },
@@ -94,6 +111,7 @@ try {
     colorScheme: "light",
     viewport: { width: 1080, height: 720 },
   });
+  ctx.setDefaultTimeout(12000);
   const url = "http://127.0.0.1:" + server.address().port;
   const [main, strip, notice] = await Promise.all([
     ctx.newPage(),
@@ -110,6 +128,26 @@ try {
   ]);
   await main.locator(".task").first().waitFor();
   assert.equal(await main.locator(".task").count(), 2);
+  await main.getByText("5 小时额度", { exact: true }).waitFor();
+  await main.getByText("每周额度", { exact: true }).waitFor();
+  assert.equal(
+    await main
+      .locator(".workspace")
+      .evaluate((e) => getComputedStyle(e).overflowY),
+    "auto",
+  );
+  assert.equal(
+    await main
+      .getByLabel("关闭至托盘")
+      .evaluate((e) => e.getBoundingClientRect().width),
+    46,
+  );
+  assert.equal(
+    await main
+      .getByRole("heading", { name: "监控面板" })
+      .evaluate((e) => getComputedStyle(e).letterSpacing),
+    "-0.28px",
+  );
   await strip.locator(".agent-button.running b").waitFor();
   assert.equal(await strip.locator(".agent-button.running b").innerText(), "2");
   await strip.locator('[aria-label^="Codex ·"]').hover();
@@ -198,7 +236,7 @@ try {
   await notice.getByLabel("关闭通知").click();
   assert.equal(await notice.locator(".notice").count(), 0);
   assert.equal(await strip.locator('[aria-label^="Codex ·"]').count(), 0);
-  await main.getByRole("button", { name: "协作任务", exact: true }).click();
+  await main.keyboard.press("Control+2");
   await main.getByText("暂无协作记录").waitFor();
   assert.deepEqual(errors, []);
   console.log(

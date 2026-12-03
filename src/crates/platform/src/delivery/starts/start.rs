@@ -44,6 +44,26 @@ impl SessionStarts {
         self.start_in(request, &[], By::Agent, Some(folder))
     }
 
+    pub fn resume_delegated_deepseek(
+        &self,
+        request: StartRequest,
+        session: &str,
+    ) -> Result<StartReceipt> {
+        check_open(
+            self.access,
+            Provider::DeepSeek,
+            Use::Messages,
+            Asked {
+                by: By::Agent,
+                agent: None,
+            },
+        )?;
+        self.deepseek
+            .as_ref()
+            .ok_or_else(|| Failure::Unavailable("DeepSeek Harness 会话插件未连接".into()))?
+            .resume(request, session)
+    }
+
     fn start_in(
         &self,
         request: StartRequest,

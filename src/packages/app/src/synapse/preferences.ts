@@ -16,8 +16,14 @@ const nativeSnapshot = () =>
       JSON.stringify(
         (Object.assign({}, committed, ...pending) as Record<string, unknown>)[
           k.slice(key.length)
-        ],
-      ) ?? null,
+        ] ??
+          (k === key + "theme"
+            ? document.documentElement.dataset.synapseTheme
+            : null),
+      ) ??
+      (k === key + "theme"
+        ? document.documentElement.dataset.synapseTheme
+        : null),
   });
 const notify = () => window.dispatchEvent(new Event(changed));
 const receive = (s: Snapshot) => {

@@ -1,0 +1,223 @@
+:root {
+  --motion: 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --scroll-thumb: color-mix(in srgb, var(--muted) 35%, transparent);
+  --scroll-hover: color-mix(in srgb, var(--muted) 62%, transparent);
+}
+
+body[data-surface="main"],
+body[data-surface="main"] #root {
+  height: 100vh;
+  overflow: hidden;
+}
+body[data-surface="main"] #root {
+  display: flex;
+  flex-direction: column;
+}
+.titlebar {
+  flex: none;
+}
+.titlebar .win-controls button {
+  width: 46px;
+}
+h1 {
+  letter-spacing: -0.01em;
+}
+.brand span {
+  letter-spacing: -0.01em;
+}
+.workspace {
+  width: 100%;
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  margin: 0 auto;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  animation: synapse-enter 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.agent-grid[data-card-count="1"] {
+  grid-template-columns: minmax(0, 520px);
+}
+.agent-grid[data-card-count="2"] {
+  max-width: 1040px;
+}
+
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+*::-webkit-scrollbar-thumb {
+  border-radius: 8px;
+  background: transparent;
+}
+*:hover::-webkit-scrollbar-thumb,
+*:focus-within::-webkit-scrollbar-thumb {
+  background: var(--scroll-thumb);
+}
+*::-webkit-scrollbar-thumb:hover,
+*::-webkit-scrollbar-thumb:active {
+  background: var(--scroll-hover);
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+button,
+select,
+.agent-card,
+.receipt,
+.toggle span,
+.toggle span::after,
+.agent-button,
+.strip,
+progress::-webkit-progress-value {
+  transition:
+    background var(--motion),
+    border-color var(--motion),
+    color var(--motion),
+    box-shadow var(--motion),
+    transform var(--motion),
+    opacity var(--motion),
+    width var(--motion);
+}
+.agent-card:hover,
+.receipt:hover {
+  border-color: color-mix(in srgb, var(--brand) 20%, var(--line));
+}
+details[open] > :not(summary),
+.hover-card {
+  animation: synapse-enter var(--motion) both;
+}
+.agent-button.running {
+  animation: synapse-breathe 4s ease-in-out infinite;
+}
+
+.startup-skeleton {
+  display: grid;
+  gap: 24px;
+  padding-top: 14px;
+  max-width: 990px;
+}
+.startup-orbit {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border: 1px solid color-mix(in srgb, var(--brand) 35%, var(--line));
+  border-radius: 50%;
+  animation: synapse-breathe 2.6s ease-in-out infinite;
+}
+.startup-orbit img {
+  width: 32px;
+  height: 32px;
+}
+.startup-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.startup-cards > div {
+  padding: 24px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  border-radius: 12px;
+}
+.startup-cards i {
+  display: block;
+  height: 12px;
+  margin: 14px 0;
+  background: var(--inset);
+  border-radius: 6px;
+}
+.startup-cards i:first-child {
+  width: 38%;
+}
+.startup-cards i:last-child {
+  width: 67%;
+}
+@keyframes synapse-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes synapse-breathe {
+  0%,
+  100% {
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--amber) 15%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 10px color-mix(in srgb, var(--brand) 35%, transparent);
+  }
+}
+
+.task-actions,
+.task-stages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.task-stages {
+  list-style: none;
+  margin: 9px 0;
+  padding: 0;
+  color: var(--muted);
+}
+.task-stages li + li::before {
+  content: "→";
+  color: var(--muted);
+  margin-right: 8px;
+}
+.task-stages .done,
+.task-stages [aria-current="step"] {
+  color: var(--text);
+}
+.task-stages [aria-current="step"] {
+  font-weight: 650;
+}
+.task-stages .skipped {
+  font-size: 11px;
+}
+.task-status {
+  --state-color: var(--secondary);
+  display: inline-block;
+  border-radius: 20px;
+  padding: 2px 8px;
+  font-size: 12px;
+  color: var(--state-color);
+  background: color-mix(in srgb, var(--state-color) 12%, transparent);
+}
+.task-status.running {
+  --state-color: var(--brand);
+}
+.task-status.waiting {
+  --state-color: var(--amber);
+}
+.task-status.failed {
+  --state-color: var(--danger);
+}
+.task-status.idle {
+  --state-color: var(--ok);
+}
+.task-diff pre {
+  max-height: 320px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--inset);
+  padding: 12px;
+  white-space: pre;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0s !important;
+    transition-duration: 0s !important;
+  }
+}

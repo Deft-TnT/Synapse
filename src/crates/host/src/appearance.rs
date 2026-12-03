@@ -29,6 +29,11 @@ impl Appearance {
 }
 
 fn preference(app: &tauri::AppHandle) -> Preference {
+    if agent_hud_runtime::product::selected() {
+        if let Some(theme) = crate::synapse::theme(app) {
+            return Preference::parse(Some(&theme));
+        }
+    }
     *app.state::<Appearance>()
         .0
         .lock()
@@ -44,11 +49,16 @@ pub(crate) fn remember(app: &tauri::AppHandle, settings: &Value) {
 }
 
 pub(crate) fn script(app: &tauri::AppHandle) -> String {
-    format!(
+    let mut script = format!(
         "{}\ninitializeAppearance({:?});",
         include_str!("../../../packages/app/src/lib/startup-theme-bootstrap.mjs"),
         preference(app).name(),
-    )
+    );
+    if agent_hud_runtime::product::selected() {
+        script.push_str("window.__synapseTheme = ");
+        script.push_str(&format!("{:?};", preference(app).name()));
+    }
+    script
 }
 
 pub(crate) fn defer_main(configs: &mut [WindowConfig]) -> Option<WindowConfig> {

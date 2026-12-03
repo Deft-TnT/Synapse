@@ -15,7 +15,7 @@ pub(crate) struct StatisticsTarget {
 
 #[derive(Default)]
 pub(crate) struct AuxiliaryWindows {
-    lock: Mutex<()>,
+    pub(crate) lock: Mutex<()>,
     target: Mutex<Option<StatisticsTarget>>,
     /// The Settings page asked for (`show_settings_page`) that Settings has
     /// not taken yet.
@@ -27,6 +27,11 @@ pub(crate) struct AuxiliaryWindows {
 fn show_settings(app: &tauri::AppHandle) -> Result<(), String> {
     let windows = app.state::<AuxiliaryWindows>();
     let _guard = windows.lock.lock().unwrap_or_else(PoisonError::into_inner);
+    let synapse = agent_hud_runtime::product::selected();
+    if synapse {
+        app.state::<crate::synapse::main_window::MainWindow>()
+            .reopening();
+    }
     let window = match app.get_webview_window("main") {
         Some(window) => window,
         None => {
@@ -40,8 +45,14 @@ fn show_settings(app: &tauri::AppHandle) -> Result<(), String> {
             // Shown below, once the app has joined the Dock.
             let builder = tauri::WebviewWindowBuilder::from_config(app, config)
                 .map_err(|error| format!("Could not configure the Settings window: {error}"))?;
-            crate::appearance::build(app, builder)
-                .map_err(|error| format!("Could not create the Settings window: {error}"))?
+            let window = crate::appearance::build(app, builder)
+                .map_err(|error| format!("Could not create the Settings window: {error}"))?;
+            if synapse {
+                app.state::<crate::synapse::main_window::MainWindow>()
+                    .restore(&window);
+                return Ok(());
+            }
+            window
         }
     };
     shell::window_opened(&window);

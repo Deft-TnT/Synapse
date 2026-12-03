@@ -4,6 +4,12 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import type { Snapshot } from "@agent-hud/protocol";
 import { agents, project, unknown } from "./state";
 import type { Open } from "./Monitor";
+import {
+  TaskDetails,
+  TaskStatus,
+  taskLabel,
+  type TaskData,
+} from "./task-details";
 
 type Party = { client: string; sessionId: string; title?: string };
 type Receipt = {
@@ -16,18 +22,12 @@ type Receipt = {
   pass: number;
   reason?: string;
   project?: string;
-  task?: {
-    model_status: string;
-    model_request: unknown;
-    evidence?: { model?: string; effort?: string; source?: string };
-    report?: unknown;
-    audit?: unknown;
-    scoped_diff?: { files: unknown[]; patch?: string };
-  };
+  task?: TaskData;
 };
 type Task = NonNullable<Receipt["task"]> & {
   task_id: string;
   parent_task_id?: string;
+  continued_from_task_id?: string;
   origin: Party;
   executor: Party;
   updated_at: number;
@@ -37,16 +37,30 @@ type Task = NonNullable<Receipt["task"]> & {
   title: string;
   error?: string;
 };
-export function Collaboration({ s, open }: { s: Snapshot | null; open: Open }) {
+export function Collaboration({
+  s,
+  open,
+  active = true,
+}: {
+  s: Snapshot | null;
+  open: Open;
+  active?: boolean;
+}) {
   const [rows, setRows] = useState<Receipt[]>([]),
     [error, setError] = useState(""),
-    [revision, refresh] = useState(0);
+    [revision, refresh] = useState(0),
+    [clearing, setClearing] = useState(false),
+    [feedback, setFeedback] = useState("");
   const [agent, filterAgent] = useState(""),
     [stage, filterStage] = useState(""),
     [path, filterPath] = useState("");
   useEffect(() => {
+    if (!active) return;
     let live = true;
+    let pending = false;
     const load = async () => {
+      if (pending) return;
+      pending = true;
       try {
         const data = isTauri()
           ? await Promise.all([
@@ -74,6 +88,8 @@ export function Collaboration({ s, open }: { s: Snapshot | null; open: Open }) {
         }
       } catch (e) {
         if (live) setError(String(e));
+      } finally {
+        pending = false;
       }
     };
     void load();
@@ -82,7 +98,19 @@ export function Collaboration({ s, open }: { s: Snapshot | null; open: Open }) {
       live = false;
       clearInterval(timer);
     };
-  }, [revision]);
+  }, [revision, active]);
+  const archive = async () => {
+    setClearing(true);
+    try {
+      const count = await invoke<number>("collaboration_archive_completed");
+      setFeedback(`已清理 ${count} 条已完成记录，可继续引用其任务 ID`);
+      refresh((n) => n + 1);
+    } catch (e) {
+      setFeedback("清理失败 · " + String(e));
+    } finally {
+      setClearing(false);
+    }
+  };
   const session = (who: Party) =>
     s?.sessions.find(
       (r) =>
@@ -117,18 +145,28 @@ export function Collaboration({ s, open }: { s: Snapshot | null; open: Open }) {
           <h1>协作任务</h1>
           <p>本机交接记录与执行回执</p>
         </div>
-        <button onClick={() => refresh((n) => n + 1)}>
-          <RefreshCw size={14} />
-          刷新
-        </button>
+        <div className="task-actions">
+          <button
+            disabled={
+              clearing ||
+              !rows.some((row) => row.task && row.state === "COMPLETED")
+            }
+            onClick={() => void archive()}
+          >
+            清理已完成记录
+          </button>
+          <button onClick={() => refresh((n) => n + 1)}>
+            <RefreshCw size={14} /> 刷新
+          </button>
+        </div>
       </div>
       <div className="filters">
         <select
-          aria-label="Agent 筛选"
+          aria-label="客户端筛选"
           value={agent}
           onChange={(e) => filterAgent(e.target.value)}
         >
-          <option value="">所有 Agent</option>
+          <option value="">所有客户端</option>
           {agents.map((a) => (
             <option key={a.id} value={a.id}>
               {a.name}
@@ -142,7 +180,9 @@ export function Collaboration({ s, open }: { s: Snapshot | null; open: Open }) {
         >
           <option value="">所有状态</option>
           {[...new Set(rows.map((r) => r.state))].map((v) => (
-            <option key={v}>{v}</option>
+            <option key={v} value={v}>
+              {taskLabel(v)}
+            </option>
           ))}
         </select>
         <select
@@ -156,7 +196,7 @@ export function Collaboration({ s, open }: { s: Snapshot | null; open: Open }) {
           ))}
         </select>
       </div>
-      {error && <p role="status">{error}</p>}
+      {(error || feedback) && <p role="status">{error || feedback}</p>}
       {!groups.size ? (
         <div className="empty-panel">
           <GitPullRequest size={27} />
@@ -169,7 +209,7 @@ export function Collaboration({ s, open }: { s: Snapshot | null; open: Open }) {
             <details>
               <summary>
                 <strong>{items[0].to.title || name(items[0].to.client)}</strong>{" "}
-                <span>{items[0].state}</span>
+                <TaskStatus state={items[0].state} />
               </summary>
               <p className="mono">
                 {id} · {repo(items[0])}
@@ -181,7 +221,7 @@ export function Collaboration({ s, open }: { s: Snapshot | null; open: Open }) {
                   <div className="receipt-line" key={r.id}>
                     <small>
                       {new Date(r.at).toLocaleString("zh-CN")} · 第 {r.pass}{" "}
-                      次交接 · {r.state}
+                      次交接 · {taskLabel(r.state)}
                     </small>
                     <div>
                       <button
@@ -200,28 +240,7 @@ export function Collaboration({ s, open }: { s: Snapshot | null; open: Open }) {
                     </div>
                     {r.reason && <p>{r.reason}</p>}
                     {r.task && (
-                      <details>
-                        <summary>模型验证与审计记录</summary>
-                        <p>
-                          {r.task.model_status} ·{" "}
-                          {JSON.stringify(r.task.model_request)} ·{" "}
-                          {JSON.stringify(r.task.evidence ?? unknown)}
-                        </p>
-                        <pre>
-                          {JSON.stringify(r.task.report ?? unknown, null, 2)}
-                        </pre>
-                        <pre>
-                          {JSON.stringify(r.task.audit ?? unknown, null, 2)}
-                        </pre>
-                        <pre>
-                          {r.task.scoped_diff?.patch ??
-                            JSON.stringify(
-                              r.task.scoped_diff?.files ?? unknown,
-                              null,
-                              2,
-                            )}
-                        </pre>
-                      </details>
+                      <TaskDetails task={r.task} id={r.id} state={r.state} />
                     )}
                   </div>
                 ))}

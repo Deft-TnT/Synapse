@@ -7,11 +7,11 @@ Windows 桌面上的本地 Agent 监控与跨客户端协作工具。系统进�
 1. 从 [GitHub Releases](https://github.com/Deft-TnT/Synapse/releases/latest) 下载 Windows x64 安装包并运行。「设置 → 关于与软件更新」可检查新版、查看说明并安装签名更新。
 2. 在「设置」启用要监控的客户端。只看普通任务无需安装协作 Skill。要交接任务，开启「协作投递服务」，并分别为发起端、执行端安装 Skill/MCP。重载客户端，在设置中检查最近连接。
 3. 在开发客户端输入「让 Codex 只读检查当前项目，并回传测试建议」，或显式调用 `/synapse` 后说明目标和验收条件。存在多个候选会话时确认原会话。
-4. 在「协作任务」查看执行回执、模型证据、专属 Diff 和审计结论。显示 RUNNING 时用同一 Task ID 续等。
+4. 在「协作任务」查看执行回执、模型证据、专属 Diff 和审计结论。显示运行中时用同一 Task ID 续等。需要接着上一轮改动时，请让发起端使用 `continue_task_id` 续接原执行会话。本轮单独生成 Task ID 和 Diff。
 
 [安装与使用](docs/安装与使用.md) · [架构与状态机](docs/架构与维护.md) · [功能测试与验收报告](docs/功能测试与验收报告.md) · [四端能力矩阵](docs/四端能力矩阵与模块改造映射报告.md)
 
-[GitHub 上传与在线更新发布指南](docs/发布与更新指南.md)
+[v1.0.0 正式版说明](docs/releases/v1.0.0.md) · [GitHub 上传与在线更新发布指南](docs/发布与更新指南.md)
 
 ## 本地开发
 
@@ -24,7 +24,7 @@ pnpm test
 pnpm run build:windows --bundle
 ```
 
-Windows 安装程序生成于 Cargo target 下的 `release/bundle/nsis`。安装包包含桌面程序及 resources 目录中的引擎、MCP 和 ACP 辅助程序。
+Windows 安装程序生成于 Cargo target 下的 `release/bundle/nsis`。安装包包含桌面程序及引擎、MCP 辅助程序。可用 `Ctrl+1/2/3` 切换页面，`Ctrl+R` 刷新，`Ctrl+Shift+T` 切换主题。托盘菜单可重开主界面、开关悬浮条或检查更新。
 
 ## Contributors
 

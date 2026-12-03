@@ -24,6 +24,7 @@ use std::{
 };
 
 mod catalog;
+mod resume;
 mod steer;
 
 pub(super) const UNAVAILABLE_REASON: &str =

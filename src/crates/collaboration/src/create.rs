@@ -13,6 +13,11 @@ pub(super) fn create(tx: &Transaction<'_>, root: &Path, actor: &Value, p: &Value
     if target == agent || !AGENTS.contains(&target) || mid.is_empty() {
         return Err("Invalid delegation or missing message ID".into());
     }
+    let continuation = if p["continue_task_id"].is_string() {
+        super::continuation::lookup(tx, actor, p)?
+    } else {
+        Value::Null
+    };
     let id = Uuid::new_v4().to_string();
     let mut chain = json!([agent]);
     let mut final_owner = actor.clone();
@@ -34,12 +39,17 @@ pub(super) fn create(tx: &Transaction<'_>, root: &Path, actor: &Value, p: &Value
         return Err("Handoff cycle or handoff limit".into());
     }
     chain.as_array_mut().unwrap().push(json!(target));
-    let mut task = json!({"task_id":id,"parent_task_id":p["parent_task_id"],"chain":chain,"final_owner":final_owner,
+    let mut task = json!({"task_id":id,"parent_task_id":p["parent_task_id"],"continued_from_task_id":p["continue_task_id"],"resume_session_id":continuation["session"],"chain":chain,"final_owner":final_owner,
             "project":project,"origin":actor,"reviewer":p.get("bound_reviewer").unwrap_or(actor),"executor":{"client":target,"sessionId":null,"project":project},
             "task":required(p,"task")?,"acceptance":p["acceptance"],"title":p["title"],"requirement":p["requirement"],
             "access":p["access"].as_str().unwrap_or("write"),"route":p["route"],"baseline_snapshot":null,"created_at":now(),"wait_mode":p["wait_mode"],"review":p["review"].as_bool().unwrap_or(true),
             "repair_limit":settings(root,agent,None)?["repair_limit"].as_u64().unwrap_or(0).min(p["repair_rounds"].as_u64().unwrap_or(0)).min(3),
             "round":0,"model_request":p["selection"],"model_status":"REQUESTED"});
+    for key in ["model", "effort"] {
+        if p[key].is_null() && continuation[key].is_string() {
+            task["model_request"][key] = continuation[key].clone();
+        }
+    }
     if let Some(id) = p["parent_task_id"].as_str() {
         let mut parent = load(tx, id)?;
         if !parent["children"].is_array() {

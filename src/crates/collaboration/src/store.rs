@@ -97,7 +97,7 @@ pub(super) fn public_task(mut t: Value) -> Value {
 }
 pub fn rows(root: &Path) -> Result<Vec<Value>> {
     let c = db(root)?;
-    let mut q = c.prepare("SELECT body FROM tasks ORDER BY rowid DESC")?;
+    let mut q = c.prepare("SELECT body FROM tasks WHERE json_extract(body,'$.archived_at') IS NULL ORDER BY rowid DESC")?;
     let raw = q
         .query_map([], |r| r.get::<_, String>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -106,8 +106,22 @@ pub fn rows(root: &Path) -> Result<Vec<Value>> {
         .map(|s| serde_json::from_str(s).map(public_task))
         .collect::<serde_json::Result<_>>()?)
 }
+pub fn archive_completed(root: &Path) -> Result<usize> {
+    Ok(db(root)?.execute(
+        "UPDATE tasks SET body=json_set(body,'$.archived_at',?1) WHERE
+        json_extract(body,'$.state')='COMPLETED' AND json_extract(body,'$.archived_at') IS NULL",
+        [now()],
+    )?)
+}
+
 pub fn events(root: &Path, since: u64, cursor: i64) -> Result<Vec<Value>> {
-    let c = db(root)?;
+    let file = root.join("collaboration.sqlite");
+    if !file.is_file() {
+        return Ok(Vec::new());
+    }
+    agent_hud_platform::private_directory(root)?;
+    let c = Connection::open_with_flags(file, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    c.busy_timeout(std::time::Duration::from_millis(75))?;
     let mut q=c.prepare("SELECT e.seq,e.state,e.at,t.body FROM events e JOIN tasks t ON e.task=t.id WHERE e.seq>? AND e.at>=? AND e.state IN ('RESULT_RECEIVED','COMPLETED','DELIVERY_UNCERTAIN','FAILED','PAUSED','QUOTA_EXHAUSTED','CLIENT_OFFLINE') ORDER BY e.seq LIMIT 64")?;
     let mut rows = q.query(params![cursor, since as i64])?;
     let mut events = vec![];

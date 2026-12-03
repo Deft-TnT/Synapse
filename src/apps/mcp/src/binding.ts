@@ -1,3 +1,4 @@
+import { defaultWaitMs, maxWaitMs } from "./task-wait.ts";
 import { createHmac } from "node:crypto";
 import { realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, normalize, parse, resolve, sep } from "node:path";
@@ -225,10 +226,10 @@ export function returnMode(mode: string, canWake: boolean) {
 export async function waitSegment(
   taskId: string,
   read: () => Promise<Data>,
-  ms = 8000,
+  ms = defaultWaitMs,
   poll = 350,
 ) {
-  const end = Date.now() + Math.min(8000, Math.max(0, ms));
+  const end = Date.now() + Math.min(maxWaitMs, Math.max(0, ms));
   for (;;) {
     // The database or native status reader may still be busy when the MCP segment ends.
     let timer: ReturnType<typeof setTimeout> | undefined;

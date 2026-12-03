@@ -10,7 +10,7 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "agent-hud"
-version = "0.3.1"
+version = "1.0.0"
 dependencies = [
  "agent-hud-host",
  "serde_json",
@@ -20,7 +20,7 @@ dependencies = [
 
 [[package]]
 name = "agent-hud-agents"
-version = "0.3.1"
+version = "1.0.0"
 dependencies = [
  "agent-hud-l10n",
  "base64 0.22.1",
@@ -40,7 +40,7 @@ dependencies = [
 
 [[package]]
 name = "agent-hud-core"
-version = "0.3.1"
+version = "1.0.0"
 dependencies = [
  "agent-hud-agents",
  "agent-hud-l10n",
@@ -58,7 +58,7 @@ dependencies = [
 
 [[package]]
 name = "agent-hud-engine"
-version = "0.3.1"
+version = "1.0.0"
 dependencies = [
  "agent-hud-runtime",
  "serde_json",
@@ -68,7 +68,7 @@ dependencies = [
 
 [[package]]
 name = "agent-hud-host"
-version = "0.3.1"
+version = "1.0.0"
 dependencies = [
  "agent-hud-hud",
  "agent-hud-messaging",
@@ -105,7 +105,7 @@ dependencies = [
 
 [[package]]
 name = "agent-hud-hud"
-version = "0.3.1"
+version = "1.0.0"
 dependencies = [
  "agent-hud-core",
  "chrono",
@@ -116,14 +116,14 @@ dependencies = [
 
 [[package]]
 name = "agent-hud-l10n"
-version = "0.3.1"
+version = "1.0.0"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "agent-hud-lan"
-version = "0.3.1"
+version = "1.0.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -145,7 +145,7 @@ dependencies = [
 
 [[package]]
 name = "agent-hud-messaging"
-version = "0.3.1"
+version = "1.0.0"
 dependencies = [
  "agent-hud-core",
  "agent-hud-platform",
@@ -158,7 +158,7 @@ dependencies = [
 
 [[package]]
 name = "agent-hud-platform"
-version = "0.3.1"
+version = "1.0.0"
 dependencies = [
  "agent-hud-agents",
  "agent-hud-core",
@@ -188,7 +188,7 @@ dependencies = [
 
 [[package]]
 name = "agent-hud-runtime"
-version = "0.3.1"
+version = "1.0.0"
 dependencies = [
  "agent-hud-core",
  "agent-hud-platform",
@@ -199,7 +199,7 @@ dependencies = [
 
 [[package]]
 name = "agent-hud-share"
-version = "0.3.1"
+version = "1.0.0"
 dependencies = [
  "agent-hud-lan",
  "chrono",
@@ -4058,7 +4058,7 @@ dependencies = [
 
 [[package]]
 name = "synapse-collaboration"
-version = "0.3.1"
+version = "1.0.0"
 dependencies = [
  "agent-hud-platform",
  "regex",

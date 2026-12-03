@@ -9,7 +9,7 @@ use std::path::Path;
 
 // Called inside BEGIN IMMEDIATE. A dispatch reservation survives process death.
 pub(super) fn claim(tx: &Transaction<'_>, root: &Path, t: &mut Value) -> Result<bool> {
-    if t["state"] != "QUEUED" {
+    if t["state"] != "QUEUED" || super::continuation::busy(tx, t)? {
         return Ok(false);
     }
     let id = required(t, "task_id")?;

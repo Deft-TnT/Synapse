@@ -487,3 +487,66 @@ fn independently_edited_skills_survive_updates_and_optional_rules_round_trip() {
         assert_eq!(fs::read_to_string(&rule).unwrap(), "user text\r\n");
     }
 }
+
+#[test]
+fn continuation_uses_the_original_session_and_only_the_new_round_diff() {
+    let f = Fixture::new();
+    let project = f.project.path();
+    git(project, &["init", "-q"]);
+    let create = |mid| json!({"message_id":mid,"task":"Add a file","target":"codex","review":false,"selection":{"model":"exact","effort":"high"}});
+    let first = f.run("create", "antigravity", create("first")).unwrap();
+    let first_id = &first["task"]["task_id"];
+    let accepted = |id: &Value, session: &str| json!({"task_id":id,"session_id":session});
+    f.run("accepted", "antigravity", accepted(first_id, "codex"))
+        .unwrap();
+    let mut params = create("second");
+    params["continue_task_id"] = first_id.clone();
+    params["selection"] = Value::Null;
+    assert!(f.run("create", "antigravity", params.clone()).is_err());
+    fs::write(project.join("first.txt"), "first round\n").unwrap();
+    let result = |id: &Value| json!({"task_id":id,"report":{"work":"wrote file"},"evidence":{"model":"exact","effort":"high"},"model_status":"VERIFIED"});
+    assert_eq!(
+        f.run("result", "codex", result(first_id)).unwrap()["task"]["state"],
+        "COMPLETED"
+    );
+    assert_eq!(core::archive_completed(f.data.path()).unwrap(), 1);
+    assert!(core::rows(f.data.path()).unwrap().is_empty());
+    assert!(f.run("create", "claude", params.clone()).is_err());
+    let mut wrong_target = params.clone();
+    wrong_target["target"] = json!("claude");
+    assert!(f.run("create", "antigravity", wrong_target).is_err());
+    let other = tempfile::tempdir().unwrap();
+    assert!(core::operate(
+        f.data.path(),
+        &json!({
+           "agent":"antigravity","token":format!("{:0<64}", "antigravity"),"action":"create",
+           "actor":{"client":"antigravity","sessionId":"antigravity","project":other.path()},
+           "params":params,
+        })
+    )
+    .is_err());
+
+    let second = f.run("create", "antigravity", params.clone()).unwrap();
+    let id = &second["task"]["task_id"];
+    assert_ne!(id, first_id);
+    assert_eq!(second["task"]["continued_from_task_id"], *first_id);
+    assert_eq!(second["task"]["resume_session_id"], "codex");
+    assert_eq!(
+        second["task"]["model_request"],
+        json!({"model":"exact","effort":"high"})
+    );
+    assert_eq!(
+        f.run("create", "antigravity", params).unwrap()["duplicate"],
+        true
+    );
+    assert!(f
+        .run("accepted", "antigravity", accepted(id, "wrong-session"))
+        .is_err());
+    f.run("accepted", "antigravity", accepted(id, "codex"))
+        .unwrap();
+    fs::write(project.join("second.txt"), "second round\n").unwrap();
+    let done = f.run("result", "codex", result(id)).unwrap();
+    assert_eq!(done["task"]["scoped_diff"]["files"], json!(["second.txt"]));
+    let patch = done["task"]["scoped_diff"]["patch"].as_str().unwrap();
+    assert!(patch.contains("+second round") && !patch.contains("first round"));
+}

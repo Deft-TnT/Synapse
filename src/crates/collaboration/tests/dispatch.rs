@@ -34,7 +34,8 @@ fn a_delegated_harness_start_is_bound_to_the_saved_task_and_origin() {
     let created = f.run("create", "codex", create.clone()).unwrap();
     let t = &created["task"];
     let auth = json!({"agent":"codex","token":format!("{:0<64}","codex"),"actor":t["origin"],"task_id":t["task_id"],"folder":"not taken from IPC","text":"not taken from IPC"});
-    let start = core::dispatch::deepseek_start(f.data.path(), &auth).unwrap();
+    let (start, resume) = core::dispatch::deepseek_start(f.data.path(), &auth).unwrap();
+    assert!(resume.is_none());
     assert_eq!(start.request_id, t["task_id"]);
     assert_eq!(start.folder, t["project"]);
     assert!(start.text.contains("check the folder"));
