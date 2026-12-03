@@ -13,7 +13,10 @@ fn a_delegated_harness_session_starts_in_an_unlisted_local_folder_once() {
     let project = fixture.root.join("FreshFolder");
     fs::create_dir(&project).unwrap(); // plain directory
     let mut request = harness_request(&fixture);
-    request.folder = project.to_string_lossy().into_owned();
+    // The authenticated task store supplies the physical directory. Windows CI's
+    // TEMP can use a short alias for that directory.
+    let verified = local_project(&project).unwrap();
+    request.folder = verified.to_string_lossy().into_owned();
     assert!(matches!(
         starts.start(request.clone()),
         Err(Failure::Rejected(_))
@@ -31,7 +34,7 @@ fn a_delegated_harness_session_starts_in_an_unlisted_local_folder_once() {
     );
     let sent = fixture_host.join().unwrap();
     assert_eq!(sent["id"], REQUEST);
-    assert_eq!(sent["cwd"], json!(local_project(&project).unwrap()));
+    assert_eq!(sent["cwd"], json!(verified));
     assert_eq!(fixture.fake.opened(), ["dsh://open"]);
     if std::path::MAIN_SEPARATOR == '\\' {
         request.folder = format!(r"\\?\{}", request.folder.to_uppercase());
