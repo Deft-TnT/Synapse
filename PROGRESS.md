@@ -1,6 +1,6 @@
 # Synapse · 思脉 开发进度
 
-更新于 2026-12-03（北京时间）。分支 `dev/synapse-p0`。P6、P7 基于 `f7c415ed` 实施，真实客户端验收条件见下表及最终报告。
+更新于 2026-12-03（北京时间）。公开交付分支为 `main`，本机开发记录保存在 `dev/synapse-p0`。P6、P7 基于 `f7c415ed` 实施，真实客户端验收条件见下表及最终报告。
 
 | 阶段 | 工作项 | 状态 |
 | --- | --- | --- |
@@ -15,6 +15,8 @@
 
 
 ## Synapse · 思脉 v0.3.0（2026-12-03）
+
+公开首个提交和发布标签指向 `3fdb4c6a`。GitHub 已将该提交的共同作者关联为 Deft-TnT 和 Codex。正式安装包的校验值随 GitHub Release 附件 `SHA256SUMS.txt` 发布。本机独立构建的签名安装包 SHA-256 为 `7de59e4ed6c79318d25a73aa78e7b1bdb692867be7ff41ea4d066b50ba48c195`。发布工具已实测拒绝改动一个字节的安装包。
 
 - Antigravity 在 MCP roots、有效本地工作目录或显式 `project_path` 上绑定调用。已验证身份的新对话可通过 `wait_mode: "await"` 派发，未入索引时返回连接与任务专属的 `binding_token`。有冲突时显示候选会话；代码与审计报告仍按原 Task ID 和角色校验。四端 Skill 附派发、续等与回传速查。
 - 实际 Windows Codex CLI 在隔离配置和全新中文空目录运行 `thread/start`，返回新 ID 并回报同一目录。两个真实 MCP stdio 连接与 Rust SQLite 的集成测试使用模拟 Antigravity、Codex app-server 或 Harness，覆盖未索引发起、首次 turn、回传、审计与排队。真实登录 Antigravity 发起并消耗模型额度的全程仍待验证。
