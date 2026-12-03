@@ -4,15 +4,20 @@ function sessionStarts({
   selection, advertised, hasSessionSelector, selectSession,
 }) {
   // ---- New sessions the app asks this host for ----
-  /** The Workspace whose folder is `cwd`, so the session joins its group. */
-  const workspaceAt = (cwd) => {
+  const folderKey = (value) => {
+    if (typeof value !== "string" || !path.isAbsolute(value)) return null;
     try {
-      const list = service("workspaceRegistry")?.list?.();
-      // HUD and Harness can spell the same Windows directory with different separators.
-      const target = path.resolve(cwd);
-      const found = (Array.isArray(list) ? list : []).find(
-        (w) => typeof w?.path === "string" && path.isAbsolute(w.path) && path.resolve(w.path) === target,
-      );
+      const real = fs.realpathSync.native(value);
+      return process.platform === "win32" ? real.replace(/^\\\\\?\\/, "").toLowerCase() : real;
+    } catch {
+      return null;
+    }
+  };
+  /** The Workspace whose folder is `cwd`, so the session joins its group. */
+  const workspaceAt = async (target) => {
+    try {
+      const list = await service("workspaceRegistry")?.list?.();
+      const found = (Array.isArray(list) ? list : []).find(w => folderKey(w?.path) === target);
       return typeof found?.id === "string" ? found.id : undefined;
     } catch {
       return undefined;
@@ -61,7 +66,10 @@ function sessionStarts({
     }
     let sessionId;
     try {
-      const workspaceId = workspaceAt(request.cwd);
+      const target = folderKey(request.cwd);
+      if (!target || !fs.statSync(request.cwd).isDirectory())
+        return became({ refused: "项目目录已不可用" });
+      const workspaceId = await workspaceAt(target);
       const created = await controller.create(
         workspaceId === undefined ? { cwd: request.cwd } : { workspaceId },
       );
@@ -69,6 +77,8 @@ function sessionStarts({
       if (typeof sessionId !== "string" || !NAME.test(sessionId))
         return became({ refused: "DeepSeek Harness named no session" });
       became({ sessionId });
+      if (typeof created.cwd === "string" && folderKey(created.cwd) !== target)
+        return became({sessionId, refused:"DeepSeek Harness 返回了其他工作目录，任务消息未发送"});
       const selected = wanted === undefined ? undefined : await selectSession(sessionId, wanted);
       const taskId = /\bSynapse Task ([a-f0-9-]{36})\b/.exec(request.text)?.[1];
       if (taskId && selected) write(folder("synapse", taskId + ".json"), {sessionId, selected, at:now()});

@@ -1,5 +1,6 @@
 pub mod baseline;
 mod create;
+pub mod dispatch;
 pub mod install;
 pub mod privacy;
 mod scheduler;
@@ -8,15 +9,12 @@ mod store;
 use rusqlite::TransactionBehavior;
 use serde_json::{json, Value};
 use std::path::Path;
-use store::{db, load, now, public_task, required, same, save};
+use store::{authenticate, db, load, now, public_task, required, same, save};
 pub use store::{events, rows, seen, settings};
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 pub const AGENTS: [&str; 4] = ["codex", "claude", "antigravity", "deepseek"];
 pub fn operate(root: &Path, request: &Value) -> Result<Value> {
-    let agent = required(request, "agent")?;
-    if !AGENTS.contains(&agent) || !install::verified(root, agent, required(request, "token")?)? {
-        return Err("Invalid Synapse client credentials".into());
-    }
+    let agent = authenticate(root, request)?;
     let action = required(request, "action")?;
     let mut c = db(root)?;
     if action == "connected" {
@@ -24,6 +22,9 @@ pub fn operate(root: &Path, request: &Value) -> Result<Value> {
     }
     if action == "defaults" {
         return settings(root, required(request, "target")?, None);
+    }
+    if action == "locate" {
+        return dispatch::locate(&c, agent, &request["params"]);
     }
     let mut bound = request["actor"].clone();
     bound["project"] = json!(scheduler::canonical_project(required(&bound, "project")?)?);
@@ -34,6 +35,7 @@ pub fn operate(root: &Path, request: &Value) -> Result<Value> {
     required(actor, "sessionId")?;
     let project = required(actor, "project")?;
     let mut safe = request["params"].clone();
+    create::normalize_params(project, &mut safe)?;
     privacy::local(root, &mut safe);
     let p = &safe;
     let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;

@@ -12,6 +12,14 @@ pub const RESPONSE_LIMIT: u64 = 16 * 1024 * 1024;
 /// A request's error when no answer came back: the app took too long or let
 /// the connection go. The request may still have been carried out.
 pub const NO_ANSWER: &str = "The local tools response did not complete";
+fn request_timeout(request: &Value) -> std::time::Duration {
+    // A new Harness session may require a 30 s desktop launch plus 20 s for the plugin.
+    std::time::Duration::from_secs(if request["method"] == "synapse_start_deepseek" {
+        65
+    } else {
+        40
+    })
+}
 pub type Handler = Arc<dyn Fn(Value, &AtomicBool) -> Value + Send + Sync>;
 
 pub fn socket_path(data: &Path) -> PathBuf {

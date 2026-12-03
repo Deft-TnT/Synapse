@@ -1,5 +1,5 @@
-import { bare, canonical } from "./binding.ts";
-import { dispatch as dispatchTask } from "./dispatch.ts";
+import { bare, sessionProject } from "./binding.ts";
+import { dispatch as dispatchTask, DeliveryRefused } from "./dispatch.ts";
 import { control, host } from "./task-bridge.ts";
 import { engine } from "./reply.ts";
 import { launchedBy } from "./host-tools.ts";
@@ -42,7 +42,17 @@ export async function deliver(t: Data, actor: Data) {
       id,
       t.model_request,
       t.route,
-      (name, args) => host(name, args, actor, true),
+      (name, args) =>
+        engine.request<Data>(
+          name,
+          {
+            ...args,
+            actor,
+            agent: actor.client,
+            token: process.env.SYNAPSE_CREDENTIAL,
+          },
+          70_000,
+        ),
       notify,
       undefined,
       t.access === "read",
@@ -55,7 +65,11 @@ export async function deliver(t: Data, actor: Data) {
     accepted = true;
     if (pending) notify(pending.state, pending.msg);
   } catch (e) {
-    await fault(id, "DELIVERY_UNCERTAIN", String(e)).catch(() => {});
+    await fault(
+      id,
+      e instanceof DeliveryRefused ? "FAILED" : "DELIVERY_UNCERTAIN",
+      String(e),
+    ).catch(() => {});
   }
 }
 const watching = new Map<string, ReturnType<typeof setTimeout>>();
@@ -91,7 +105,7 @@ export function watchQueue(id: string, actor: Data) {
           return (
             v.source === actor.client &&
             bare(actor.client, v.id) === actor.sessionId &&
-            canonical(v.cwd ?? v.project) === actor.project
+            sessionProject(v) === actor.project
           );
         } catch {
           return false;

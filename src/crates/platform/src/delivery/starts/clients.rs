@@ -239,8 +239,13 @@ impl SessionStarts {
         request: &StartRequest,
     ) -> Result<StartReceipt> {
         let channel = self.deepseek.as_ref().ok_or_else(|| {
-            Failure::Unavailable("Agent HUD's DeepSeek Harness plugin is not installed".into())
+            Failure::Unavailable("请在 Synapse 中安装 DeepSeek Harness 会话插件。".into())
         })?;
+        if !channel.installed() {
+            return Err(Failure::Unavailable(
+                "请在 Synapse 中安装 DeepSeek Harness 会话插件。".into(),
+            ));
+        }
         let open = |link: &str| self.runner.open(link);
         channel.start(
             folder,

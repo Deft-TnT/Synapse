@@ -256,6 +256,7 @@ test("a steer whose turn ended while Harness took it names no turn", async (t) =
 
 test("a named start uses a session-only model and effort; the host lists available efforts", async (t) => {
   const { h, plugin, channel, json } = setup(t);
+  fs.mkdirSync(path.join(channel, "work"));
   h.agents.set(session, { id: session });
   const calls = [];
   let current = { provider: "deepseek-official", model: "deepseek-flash", reasoningEffort: "high" };
@@ -342,6 +343,8 @@ test("a start makes a session in the folder's workspace and queues its first mes
   const sent = [];
   const knownFolder = path.join(channel, "斗蛐蛐2");
   const otherFolder = path.join(channel, "other");
+  fs.mkdirSync(knownFolder);
+  fs.mkdirSync(otherFolder);
   h.ctx.workspaces = { list: () => [{ id: "ws-1", path: knownFolder }] };
   h.ctx.controller = {
     create: async (request) => {
@@ -383,6 +386,7 @@ test("a start makes a session in the folder's workspace and queues its first mes
 
 test("a start waits for the controller, and refusals and expiry are written", async (t) => {
   const { h, plugin, channel, json } = setup(t);
+  fs.mkdirSync(path.join(channel, "work"));
   const dir = path.join(channel, "starts", "4242");
   fs.mkdirSync(dir, { recursive: true });
   const ask = (id, more = {}) =>
@@ -612,4 +616,31 @@ test("a broken agents service never throws out of a timer", (t) => {
   plugin.tick();
   h.ctx.agents = undefined;
   plugin.tick();
+});
+
+test("a fresh local project creates a Harness session by cwd and notes its Synapse result call", async (t) => {
+  const { channel, h, plugin, json } = setup(t);
+  const project = path.join(channel, "FreshProject");
+  const starts = path.join(channel, "starts", "4242");
+  const text = "Synapse Task fixture\nCall submit_result.";
+  fs.mkdirSync(project);
+  fs.mkdirSync(starts, { recursive: true });
+  h.ctx.workspaces = { list: () => [] };
+  const calls = [];
+  h.ctx.controller = {
+    async create(params) { calls.push(["create", params]); return { sessionId: session, cwd: project }; },
+    async prompt(params) { calls.push(["prompt", params.sessionId, params.content[0].text]); return { accepted: true }; },
+  };
+  fs.writeFileSync(path.join(starts, "request.json"), JSON.stringify({ id: "request", cwd: project, text }));
+  plugin.tick();
+  await until(() => json("starts", "4242", "request.json").startedAt);
+  assert.deepEqual(calls, [["create", { cwd: project }], ["prompt", session, text]]);
+  const args = { task_id: "task", report: { work: "done" } };
+  await h.waterfall("tools/execute", { name: "synapse:submit_result", agent: { id: session }, arguments: args }, () => {
+    const dir = path.join(channel, "calls", "4242");
+    const [note] = fs.readdirSync(dir);
+    assert.deepEqual(json("calls", "4242", note).arguments, args);
+    assert.equal(json("calls", "4242", note).sessionId, session);
+    assert.equal(json("calls", "4242", note).tool, "submit_result");
+  });
 });

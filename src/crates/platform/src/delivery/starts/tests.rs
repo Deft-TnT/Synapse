@@ -2,6 +2,8 @@ use super::super::fixtures::{StartFixture, JOB, REQUEST, SESSION};
 use super::*;
 use serde_json::json;
 
+mod deepseek_dispatch;
+
 #[cfg(windows)]
 #[path = "tests/codex_projects.rs"]
 mod codex_test_host;

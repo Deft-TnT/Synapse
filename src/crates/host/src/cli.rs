@@ -14,6 +14,10 @@ pub fn entry(arguments: &[String]) -> Option<i32> {
         return Some(1);
     };
     let mut command = Command::new(server);
+    command.env_remove("SYNAPSE_LAUNCHER");
+    if let Ok(executable) = std::env::current_exe() {
+        command.env("SYNAPSE_LAUNCHER", executable);
+    }
     if let Some(engine) = resource("agent-hud-engine") {
         command.env("AGENTHUD_ENGINE", engine);
     }

@@ -94,22 +94,33 @@ pub(super) fn settle_parent(tx: &Transaction<'_>, t: &Value) -> Result<()> {
 pub(super) fn prompt(t: &Value, revision: bool) -> String {
     let id = t["task_id"].as_str().unwrap_or_default();
     let work = if revision { &t["revision"] } else { &t["task"] };
-    let contract = json!({"task_id":id,"access":t["access"],"on_completion":"MUST call submit_result with this task_id and the structured report before ending this turn","on_blocker":"call report_blocker"});
-    format!("Synapse Task {id}\n{}\nAcceptance: {}\n{}\n<synapse_return_contract>{contract}</synapse_return_contract>",work.as_str().unwrap_or_default(),t["acceptance"],if t["access"]=="read"{"Read-only analysis. Do not change project files."}else{"Only edit the approved task scope."})
+    let contract = json!({
+        "tool":"submit_result",
+        "arguments":{
+            "task_id":id,
+            "message_id":format!("result-{id}-{}", t["round"].as_u64().unwrap_or(0)),
+            "report":{"work":"Replace with your summary","files":[],"tests":[],"issues":[],"deviations":[],"risks":[]}
+        }
+    });
+    let scope = if t["access"] == "read" {
+        "Read-only analysis. Do not change project files."
+    } else {
+        "Only edit the approved task scope."
+    };
+    format!(
+        "Synapse Task {id}\n{}\nAcceptance: {}\n{scope}\n\
+        Call the Synapse MCP submit_result tool directly before ending the turn. \
+        This contract has the complete return format; do not run shell commands to read an external SKILL.md. \
+        Replace the report summary and populate the arrays as needed. Each tests entry has command, outcome (passed, failed, or skipped), and details. \
+        For a blocker call report_blocker with task_id, a distinct message_id, state and error.\n\
+        <synapse_return_contract>{contract}</synapse_return_contract>",
+        work.as_str().unwrap_or_default(),
+        t["acceptance"],
+    )
 }
 pub(super) fn canonical_project(project: &str) -> Result<String> {
-    let path = Path::new(project).canonicalize()?;
-    if !path.is_dir() {
-        return Err("Project directory unavailable".into());
-    }
-    if std::path::MAIN_SEPARATOR == '\\' {
-        Ok(path
-            .to_string_lossy()
-            .trim_start_matches(r"\\?\")
-            .to_lowercase())
-    } else {
-        Ok(path.to_string_lossy().into_owned())
-    }
+    use agent_hud_platform::delivery::{local_project, project_key};
+    Ok(project_key(&local_project(Path::new(project))?)?)
 }
 pub(super) fn queued(tx: &Transaction<'_>, actor: &Value) -> Result<Vec<Value>> {
     let mut q=tx.prepare("SELECT body FROM tasks WHERE json_extract(body,'$.state')='QUEUED' AND json_extract(body,'$.project')=? ORDER BY rowid")?;

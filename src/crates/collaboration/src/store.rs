@@ -16,6 +16,16 @@ pub(super) fn required<'a>(v: &'a Value, k: &str) -> Result<&'a str> {
         .filter(|x| !x.trim().is_empty())
         .ok_or_else(|| format!("Missing {k}").into())
 }
+pub(super) fn authenticate<'a>(root: &Path, request: &'a Value) -> Result<&'a str> {
+    let agent = required(request, "agent")?;
+    if !AGENTS.contains(&agent)
+        || !super::install::verified(root, agent, required(request, "token")?)?
+    {
+        return Err("Invalid Synapse client credentials".into());
+    }
+    Ok(agent)
+}
+
 pub(super) fn db(root: &Path) -> Result<Connection> {
     agent_hud_platform::private_directory(root)?;
     let c = Connection::open(root.join("collaboration.sqlite"))?;
@@ -148,13 +158,26 @@ pub(super) fn replay(
     action: &str,
     p: &Value,
 ) -> Result<(String, Option<Value>)> {
-    let mut fingerprint = p.clone();
-    if let Some(obj) = fingerprint.as_object_mut() {
-        for key in ["evidence", "model_status", "selection", "confirmed_session"] {
-            obj.remove(key);
+    let fingerprint = |mut args: Value| {
+        if let Some(obj) = args.as_object_mut() {
+            for key in [
+                "evidence",
+                "model_status",
+                "selection",
+                "confirmed_session",
+                "project_path",
+                "caller_session_id",
+                "binding_token",
+            ] {
+                obj.remove(key);
+            }
+            if let Some(reviewer) = obj.get_mut("bound_reviewer").and_then(Value::as_object_mut) {
+                reviewer.remove("binding");
+            }
         }
-    }
-    let payload = json!([action, fingerprint]).to_string();
+        args
+    };
+    let payload = json!([action, fingerprint(p.clone())]).to_string();
     if !mid.is_empty() {
         if let Some((old, id)) = tx
             .query_row(
@@ -164,7 +187,8 @@ pub(super) fn replay(
             )
             .optional()?
         {
-            if old != payload {
+            let previous: Value = serde_json::from_str(&old)?;
+            if previous[0] != action || fingerprint(previous[1].clone()) != fingerprint(p.clone()) {
                 return Err("Message ID reused with different arguments".into());
             }
             return Ok((

@@ -1,20 +1,51 @@
 import { createHmac } from "node:crypto";
 import { realpathSync, statSync } from "node:fs";
-import { dirname, isAbsolute, parse, resolve, sep } from "node:path";
+import { dirname, isAbsolute, normalize, parse, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Data } from "./native-clients.ts";
 
-export function canonical(input: string) {
-  if (
-    typeof input !== "string" ||
-    !isAbsolute(input) ||
-    (process.platform === "win32" && !/^[a-z]:[\\/]/i.test(input))
-  )
-    throw Error("Absolute project path required");
-  const root = realpathSync.native(input);
-  if (!statSync(root).isDirectory())
+const windows = process.platform === "win32";
+const normalPath = (p: string) =>
+  windows ? p.replace(/^\\\\\?\\(?=[a-z]:[\\/])/i, "") : p;
+export function directory(input: string) {
+  const path = typeof input === "string" ? normalPath(input) : "";
+  if (!isAbsolute(path) || (windows && !/^[a-z]:[\\/]/i.test(path)))
+    throw Error("请提供本机项目的绝对目录");
+  const root = normalPath(realpathSync.native(path));
+  if (!statSync(root).isDirectory() || (windows && !/^[a-z]:[\\/]/i.test(root)))
     throw Error("项目路径必须是现有的本地目录");
-  return process.platform === "win32" ? root.toLowerCase() : root;
+  return root;
+}
+const pathKey = (p: string) => (windows ? p.toLowerCase() : p);
+export const canonical = (input: string) => pathKey(directory(input));
+
+function checkedProject(input: string) {
+  const key = canonical(input);
+  const spelling = normalize(normalPath(input));
+  const untrailed =
+    spelling === parse(spelling).root
+      ? spelling
+      : spelling.replace(windows ? /[\\/]+$/ : /\/+$/, "");
+  if (key !== pathKey(untrailed))
+    throw Error("请使用项目的实际目录路径，避免通过链接指向其他目录");
+  return key;
+}
+export function workspaceRoots(roots: string[]) {
+  const paths = new Set<string>();
+  for (const uri of roots) {
+    if (!uri.startsWith("file:")) continue;
+    paths.add(canonical(fileURLToPath(uri)));
+  }
+  return paths;
+}
+export function sessionProject(row: Data): string | undefined {
+  for (const field of [row.cwd, row.project]) {
+    try {
+      return canonical(field);
+    } catch {
+      /* Project labels can be relative. */
+    }
+  }
 }
 export function bare(client: string, id: string) {
   return id.replace(new RegExp("^" + client + ":"), "").replace(/:main$/, "");
@@ -24,15 +55,12 @@ export type WorkspaceHint = {
   session?: string;
   connection?: string;
   awaiting?: boolean;
+  continuation?: boolean;
 };
 function localWorkspace(roots: string[], cwd: string, hint?: string) {
-  const paths = new Set<string>();
-  for (const uri of roots) {
-    if (!uri.startsWith("file:")) continue;
-    paths.add(canonical(fileURLToPath(uri)));
-  }
+  const paths = workspaceRoots(roots);
   if (hint) {
-    const path = canonical(hint);
+    const path = checkedProject(hint);
     if (paths.size && !paths.has(path))
       throw Error("项目路径与宿主 MCP 工作区不一致");
     return new Set([path]);
@@ -70,39 +98,49 @@ export function bind(
   now = Date.now(),
   hint: WorkspaceHint = {},
 ) {
-  const paths = localWorkspace(roots, cwd, hint.project);
   if (named && named.client !== client)
     throw Error("Client metadata disagrees with installed caller identity");
   const exact = named?.sessionId && bare(client, named.sessionId);
   const advisory = hint.session && bare(client, hint.session);
+  const rows = sessions
+    .filter(
+      (row) =>
+        (row.client ?? row.source) === client &&
+        !row.parentId &&
+        typeof row.id === "string",
+    )
+    .map((row) => ({
+      row,
+      id: bare(client, row.id),
+      project: sessionProject(row),
+    }));
+  const paths = workspaceRoots(roots);
+  if (exact && hint.continuation && !paths.size && !hint.project) {
+    for (const row of rows)
+      if (row.id === exact && row.project) paths.add(row.project);
+    if (paths.size > 1)
+      throw Error("宿主会话有多个项目记录，请传入 project_path");
+  }
+  const projects =
+    hint.project || !paths.size
+      ? localWorkspace(roots, cwd, hint.project)
+      : paths;
   if (exact && advisory && exact !== advisory)
     throw Error("会话提示与宿主身份不一致");
   const candidates: Data[] = [];
   let conflict = false;
-  for (const row of sessions) {
-    if (
-      (row.client ?? row.source) !== client ||
-      row.parentId ||
-      typeof row.id !== "string"
-    )
-      continue;
-    const id = bare(client, row.id);
-    let project: string | undefined;
-    for (const field of [row.cwd, row.project]) {
-      try {
-        project = canonical(field);
-        break;
-      } catch {
-        /* Project labels are not directory paths. */
-      }
-    }
+  for (const { row, id, project } of rows) {
     if (!project) continue;
-    if (!paths.has(project)) {
+    if (!projects.has(project)) {
       if (id === (exact || advisory)) conflict = true;
       continue;
     }
     const age = now - Date.parse(row.updatedAt);
-    if (!Number.isFinite(age) || age < -60000 || age > 15 * 60000) continue;
+    if (
+      !(hint.continuation && id === exact) &&
+      (!Number.isFinite(age) || age < -60000 || age > 15 * 60000)
+    )
+      continue;
     if (!candidates.some((v) => v.sessionId === id && v.project === project))
       candidates.push({
         client,
@@ -136,8 +174,8 @@ export function bind(
     throw Error("已确认会话与当前上下文不一致");
   if (candidates.length > 1 && !exact)
     return { candidates, reason: "请选择当前发起会话" };
-  if (hint.awaiting && paths.size === 1 && hint.connection) {
-    const project = [...paths][0];
+  if (hint.awaiting && projects.size === 1 && hint.connection) {
+    const project = [...projects][0];
     // An input hint must never become a native actor ID granting access to another task.
     const sessionId =
       exact ||
@@ -155,7 +193,7 @@ export function bind(
       "请提供当前项目的 project_path，未入索引的新会话请使用 wait_mode=await",
   };
 }
-export function selectModel(catalog: Data, asked: Data, defaults: Data) {
+export function requestedModel(asked: Data, defaults: Data) {
   const model =
     asked.model === "default" || !asked.model
       ? defaults.model || null
@@ -163,6 +201,10 @@ export function selectModel(catalog: Data, asked: Data, defaults: Data) {
   const effort = asked.effort ?? defaults.effort ?? null;
   if (model && !/^[A-Za-z0-9][A-Za-z0-9_./:[\]-]{0,159}$/.test(model))
     throw Error("Invalid model ID");
+  return { model, effort };
+}
+export function selectModel(catalog: Data, asked: Data, defaults: Data) {
+  const { model, effort } = requestedModel(asked, defaults);
   const row = (catalog.models ?? []).find(
     (m: Data) => m.id === (model ?? catalog.default),
   );

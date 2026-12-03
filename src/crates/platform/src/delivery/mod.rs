@@ -56,7 +56,8 @@ use serde::{Deserialize, Serialize};
 pub use service::hook_session_key;
 use service::valid_session_id;
 pub use starts::{
-    ClaudeMove, HandoffCheck, SessionStarts, StartConfig, StartOffer, StartReceipt, StartRequest,
+    local_project, project_key, ClaudeMove, HandoffCheck, SessionStarts, StartConfig, StartOffer,
+    StartReceipt, StartRequest,
 };
 use std::{
     collections::HashMap,

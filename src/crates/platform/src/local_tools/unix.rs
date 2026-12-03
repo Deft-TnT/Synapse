@@ -147,7 +147,7 @@ pub fn request(data: &Path, request: &Value) -> Result<Value, String> {
         .set_write_timeout(Some(Duration::from_secs(5)))
         .map_err(|_| "Local tools timeout unavailable")?;
     stream
-        .set_read_timeout(Some(Duration::from_secs(40)))
+        .set_read_timeout(Some(super::request_timeout(request)))
         .map_err(|_| "Local tools timeout unavailable")?;
     stream
         .write_all(&bytes)

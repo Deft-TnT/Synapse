@@ -1,5 +1,5 @@
 use super::store::{load, now, required, save};
-use super::{same, settings, Result, AGENTS};
+use super::{same, scheduler::canonical_project, settings, Result, AGENTS};
 use rusqlite::{params, Transaction};
 use serde_json::{json, Value};
 use std::path::Path;
@@ -40,12 +40,6 @@ pub(super) fn create(tx: &Transaction<'_>, root: &Path, actor: &Value, p: &Value
             "access":p["access"].as_str().unwrap_or("write"),"route":p["route"],"baseline_snapshot":null,"created_at":now(),"wait_mode":p["wait_mode"],"review":p["review"].as_bool().unwrap_or(true),
             "repair_limit":settings(root,agent,None)?["repair_limit"].as_u64().unwrap_or(0).min(p["repair_rounds"].as_u64().unwrap_or(0)).min(3),
             "round":0,"model_request":p["selection"],"model_status":"REQUESTED"});
-    if let Some(reviewer) = p.get("bound_reviewer") {
-        if super::scheduler::canonical_project(required(reviewer, "project")?)? != project {
-            return Err("Reviewer project mismatch".into());
-        }
-        task["reviewer"]["project"] = json!(project);
-    }
     if let Some(id) = p["parent_task_id"].as_str() {
         let mut parent = load(tx, id)?;
         if !parent["children"].is_array() {
@@ -64,4 +58,20 @@ pub(super) fn create(tx: &Transaction<'_>, root: &Path, actor: &Value, p: &Value
     save(tx, &mut task, "QUEUED")?;
     super::scheduler::claim(tx, root, &mut task)?;
     Ok(task)
+}
+
+pub(super) fn normalize_params(project: &str, params: &mut Value) -> Result<()> {
+    if let Some(path) = params["project_path"].as_str() {
+        if canonical_project(path)? != project {
+            return Err("Project hint disagrees with the bound project".into());
+        }
+        params["project_path"] = json!(project);
+    }
+    if let Some(reviewer) = params.get_mut("bound_reviewer") {
+        if canonical_project(required(reviewer, "project")?)? != project {
+            return Err("Reviewer project mismatch".into());
+        }
+        reviewer["project"] = json!(project);
+    }
+    Ok(())
 }

@@ -3,6 +3,10 @@ use super::*;
 use deliver::{Pending, Work};
 
 impl Messaging {
+    pub fn delegated_deepseek_starts(&self) -> Arc<SessionStarts> {
+        Arc::clone(&self.starts)
+    }
+
     pub(crate) fn start(
         &mut self,
         caller: &Caller,
@@ -73,7 +77,7 @@ impl Messaging {
         let offered = if folder.is_empty() {
             offer.without_folder
         } else {
-            offer.folders.contains(&folder)
+            self.starts.matches_offered_folder(offer, &folder)
         };
         if !offered {
             return Ok(refused(&words::folder(language, &folder, &offer.folders)).into());

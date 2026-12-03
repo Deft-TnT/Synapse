@@ -123,8 +123,8 @@ for (const from of clients)
         };
         const host = async (name, args) => {
           calls.push("deepseek");
-          assert.equal(name, "start_session");
-          assert.equal(args.reasoningEffort, "high");
+          assert.equal(name, "synapse_start_deepseek");
+          assert.deepEqual(args, { task_id: "task-id" });
           return { delivered: true, sessionId: "deepseek:exact" };
         };
         const result = await dispatch(

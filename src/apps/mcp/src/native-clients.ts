@@ -1,126 +1,16 @@
 import { trackTurn } from "./active-turns.ts";
-import { spawn, execFile } from "node:child_process";
-import { createInterface } from "node:readline";
-import { promisify } from "node:util";
+import { codexServer } from "./codex-server.ts";
+import { canonical, directory } from "./binding.ts";
+import { isSynapseRegistration } from "./codex-approvals.ts";
+import { projectFor, nameThread } from "./codex-projects.ts";
+export { codexServer } from "./codex-server.ts";
+export { command, environment, program } from "./client-process.ts";
 
 import { open, realpath } from "node:fs/promises";
 import { join, relative, isAbsolute } from "node:path";
 import { homedir } from "node:os";
 
 export type Data = Record<string, any>;
-const run = promisify(execFile);
-export const program = (name: string) =>
-  name === "codex"
-    ? process.env.SYNAPSE_CODEX_BIN || "codex"
-    : name === "claude"
-      ? process.env.SYNAPSE_CLAUDE_BIN || "claude"
-      : "agy";
-export function environment() {
-  const env = { ...process.env };
-  for (const key of Object.keys(env))
-    if (
-      /^(SYNAPSE_(CALLER|CREDENTIAL)|AGENTHUD_MCP_CLIENT|CODEX_THREAD_ID|CLAUDE_CODE_SESSION_ID|ANTIGRAVITY_(CONVERSATION_ID|CSRF_TOKEN|LS_ADDRESS|PROJECT_ID))$/.test(
-        key,
-      )
-    )
-      delete env[key];
-  return env;
-}
-export async function command(agent: string, args: string[], cwd?: string) {
-  return (
-    await run(program(agent), args, {
-      cwd,
-      env: environment(),
-      windowsHide: true,
-      timeout: 8000,
-      maxBuffer: 2 ** 20,
-    })
-  ).stdout;
-}
-export async function codexServer(
-  cwd: string,
-  event: (m: Data) => void = () => {},
-) {
-  const child = spawn(
-    program("codex"),
-    ["app-server", "--listen", "stdio://"],
-    {
-      cwd,
-      env: environment(),
-      windowsHide: true,
-      stdio: ["pipe", "pipe", "ignore"],
-    },
-  );
-  let sequence = 0;
-  const pending = new Map<
-    number,
-    { finish: (value: Data) => void; fail: (e: Error) => void }
-  >();
-  const write = (v: Data) => child.stdin.write(JSON.stringify(v) + "\n");
-  const stop = (e: Error) => {
-    for (const entry of [...pending.values()]) entry.fail(e);
-    pending.clear();
-  };
-  child.once("error", stop);
-  child.once("close", () => stop(Error("Codex app-server closed")));
-  child.stdin.on("error", stop);
-  createInterface({ input: child.stdout }).on("line", (line) => {
-    let m: Data;
-    try {
-      m = JSON.parse(line);
-    } catch {
-      return;
-    }
-    if (m.method && m.id != null) {
-      // A noninteractive relay cannot supply a user's approval or other requested input.
-      write({
-        id: m.id,
-        error: { code: -32001, message: "User input required in the client" },
-      });
-      event({ method: "synapse/approvalRequired" });
-      return;
-    }
-    if (m.id == null) {
-      event(m);
-      return;
-    }
-    const p = pending.get(m.id);
-    if (!p) return;
-    if (m.error) p.fail(Error(String(m.error.message)));
-    else p.finish(m.result);
-  });
-  function call(method: string, params: Data): Promise<Data> {
-    return new Promise((resolve, reject) => {
-      const id = ++sequence,
-        timer = setTimeout(() => end(reject, Error(method + " timeout")), 8000);
-      function end(cb: Function, x: unknown) {
-        clearTimeout(timer);
-        pending.delete(id);
-        cb(x);
-      }
-      pending.set(id, {
-        finish: (v) => end(resolve, v),
-        fail: (e) => end(reject, e),
-      });
-      write({ id, method, params });
-    });
-  }
-  const close = () => {
-    child.stdin.end();
-    child.kill();
-  };
-  try {
-    await call("initialize", {
-      clientInfo: { name: "synapse", version: "1" },
-      capabilities: { experimentalApi: true },
-    });
-    write({ method: "initialized" });
-    return { call, close };
-  } catch (e) {
-    close();
-    throw e;
-  }
-}
 export async function codexCatalog(cwd: string) {
   const s = await codexServer(cwd);
   try {
@@ -155,37 +45,68 @@ export async function codexStart(
   resume: string | undefined,
   notify: (state: string, msg: string) => void,
   sandbox?: "read-only",
+  title?: string,
 ) {
+  cwd = directory(cwd);
+  let threadId: string | undefined;
   let turnId: string | undefined;
+  let registered = false;
+  let denied = false;
+  let completed: Data | undefined;
   let release: (() => void) | undefined;
-  const s = await codexServer(cwd, (m) => {
-    if (m.method === "synapse/approvalRequired")
-      notify("WAITING_APPROVAL", "Codex requires user input");
-    if (
-      m.method === "turn/completed" &&
-      (!turnId || m.params.turn.id === turnId)
-    ) {
-      if (m.params.turn.status === "failed")
-        notify("FAILED", m.params.turn.error?.message || "Codex turn failed");
-      else
-        notify(
-          "PAUSED",
-          "Native turn ended. A structured executor report is required.",
-        );
-      release?.();
-      s.close();
-    }
-  });
+  const finish = () => {
+    if (!completed || !turnId || completed.id !== turnId) return;
+    if (completed.status === "failed")
+      notify("FAILED", completed.error?.message || "Codex turn failed");
+    else if (denied)
+      notify(
+        "WAITING_APPROVAL",
+        "Codex 本轮已结束。有操作需要批准，且尚未收到回传。",
+      );
+    else notify("PAUSED", "Codex 本轮已结束，等待结构化回传。");
+    release?.();
+    s.close();
+  };
+  const inThread = (p: Data | undefined) =>
+    !!threadId &&
+    p?.threadId === threadId &&
+    (!p.turnId || !turnId || p.turnId === turnId);
+  const s = await codexServer(
+    cwd,
+    (m) => {
+      if (m.method === "synapse/approvalDenied" && inThread(m.params))
+        denied = true;
+      if (m.method === "turn/completed" && inThread(m.params)) {
+        completed = m.params.turn;
+        finish();
+      }
+    },
+    (p) => registered && inThread(p),
+  );
   try {
+    const cfg = await s.call("config/read", { cwd }).catch(() => null);
+    registered = isSynapseRegistration(
+      cfg?.config?.mcp_servers?.synapse,
+      process.env.SYNAPSE_LAUNCHER,
+    );
+    const projectId = resume ? undefined : await projectFor(s.call, cwd);
     const data = await s.call(resume ? "thread/resume" : "thread/start", {
       cwd,
       ...(sandbox ? { sandbox } : {}),
       ...(resume ? { threadId: resume } : {}),
+      ...(projectId ? { projectId } : {}),
       ...(choice.model ? { model: choice.model } : {}),
       ...(choice.effort
         ? { config: { model_reasoning_effort: choice.effort } }
         : {}),
     });
+    const actualFolder = data.cwd ?? data.thread.cwd;
+    if (!actualFolder || canonical(actualFolder) !== canonical(cwd))
+      throw Error(
+        "Codex resolved a different working directory before first input",
+      );
+    if (projectId && data.thread.projectId !== projectId)
+      throw Error("Codex did not confirm the requested project assignment");
     if (
       (resume && data.thread.id !== resume) ||
       (choice.model && data.model !== choice.model) ||
@@ -196,21 +117,27 @@ export async function codexStart(
       throw Error(
         "Codex resolved a different session, model or effort before first input",
       );
+    const id: string = data.thread.id;
+    if (!id) throw Error("Codex did not return a native thread");
+    threadId = id;
+    if (!resume && title) await nameThread(s.call, id, cwd, title);
     const turn = await s.call("turn/start", {
-      threadId: data.thread.id,
+      threadId: id,
       input: [{ type: "text", text, text_elements: [] }],
       ...(choice.model ? { model: choice.model } : {}),
       ...(choice.effort ? { effort: choice.effort } : {}),
     });
     turnId = turn.turn.id;
-    release = trackTurn("codex", data.thread.id, async () => {
-      await s.call("turn/interrupt", { threadId: data.thread.id, turnId });
+    release = trackTurn("codex", id, async () => {
+      await s.call("turn/interrupt", { threadId: id, turnId });
     });
+    finish();
     return {
-      session_id: data.thread.id,
+      session_id: id,
       turn_id: turnId,
       rollout: data.thread.path,
       route: "app-server",
+      ...(projectId ? { project_id: projectId } : {}),
     };
   } catch (e) {
     s.close();

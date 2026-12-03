@@ -1,16 +1,20 @@
 import * as z from "zod/v4";
+import type { StandardSchemaWithJSON } from "@modelcontextprotocol/server";
+import type { Data } from "./native-clients.ts";
 export const agentIds = ["antigravity", "codex", "deepseek", "claude"] as const;
 const agent = z.enum(agentIds),
   str = z.string().trim().min(1),
   taskId = z.uuid();
 const confirmation = { confirmed_session: str.optional() };
+const projectPath = { project_path: str.max(32767).optional() };
 const workspace = {
-  project_path: str.max(32767).optional(),
+  ...projectPath,
   caller_session_id: str.max(256).optional(),
 };
 const id = {
     task_id: taskId,
     binding_token: z.uuid().optional(),
+    ...projectPath,
     ...confirmation,
   },
   mutation = { ...id, message_id: str.max(128) };
@@ -86,3 +90,26 @@ export const schemas = {
     error: str,
   }),
 };
+
+// Hooks identify the native caller from the arguments sent over the wire.
+export function collaborationInput(
+  schema: z.ZodObject,
+): StandardSchemaWithJSON<{ parsed: Data; raw: unknown }> {
+  const checked = schema.strict();
+  return {
+    "~standard": {
+      version: 1,
+      vendor: "synapse",
+      validate(raw) {
+        const result = checked.safeParse(raw ?? {});
+        return result.success
+          ? { value: { parsed: result.data, raw: raw ?? {} } }
+          : { issues: result.error.issues };
+      },
+      jsonSchema: {
+        input: () => z.toJSONSchema(checked, { io: "input" }),
+        output: () => z.toJSONSchema(checked),
+      },
+    },
+  };
+}

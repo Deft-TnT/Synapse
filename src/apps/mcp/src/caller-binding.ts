@@ -1,15 +1,22 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import { randomUUID } from "node:crypto";
-import { fileURLToPath } from "node:url";
 import type { McpServer } from "@modelcontextprotocol/server";
-import { bare, bind, canonical } from "./binding.ts";
+import { bare, bind, canonical, workspaceRoots } from "./binding.ts";
 import type { Data } from "./native-clients.ts";
+import { control } from "./task-bridge.ts";
+
+type Continuation = {
+  token: string;
+  actor: Data;
+  nativeId?: string;
+  lastUsed: number;
+};
+
 export function connectionBinding(server: McpServer, client: string) {
   const connection = randomUUID();
-  const continuations = new Map<
-    string,
-    { task: string; actor: Data; nativeId?: string; lastUsed: number }
-  >();
+  const continuations = new Map<string, Continuation>();
   const candidates = new Map<string, number>();
+
   async function resolve(
     name: string,
     p: Data,
@@ -38,30 +45,77 @@ export function connectionBinding(server: McpServer, client: string) {
       snapshot.named ?? meta ?? (envId ? { client, sessionId: envId } : null);
     if (named && named.client !== client)
       throw Error("宿主会话与已注册的客户端不匹配");
-    if (p.binding_token) {
-      const record = continuations.get(p.binding_token);
+    const exact = named?.sessionId && bare(client, named.sessionId);
+    const known = continuations.get(p.task_id);
+    const scoped = workspaceRoots(roots);
+    const matchesSession =
+      !exact || !known?.nativeId || exact === known.nativeId;
+    // A shared relay does not identify its caller. Without a token, reuse
+    // only the transport's sole known session (or matching native metadata).
+    const uniqueOrigin =
+      known &&
+      [...continuations.values()].every(
+        (v) =>
+          v.actor.project === known.actor.project &&
+          v.actor.sessionId === known.actor.sessionId,
+      );
+    const indexedElsewhere =
+      !exact &&
+      known &&
+      snapshot.sessions.some(
+        (row: Data) =>
+          (row.source ?? row.client) === client &&
+          !row.parentId &&
+          typeof row.id === "string" &&
+          bare(client, row.id) !== known.actor.sessionId &&
+          Math.abs(now - Date.parse(row.updatedAt)) <= 15 * 60000,
+      );
+    if (
+      p.binding_token &&
+      (!known || p.binding_token !== known.token || !matchesSession)
+    )
+      throw Error("续等凭据与当前任务或会话不一致");
+    if (
+      known &&
+      matchesSession &&
+      (p.binding_token ||
+        (exact && exact === known.nativeId) ||
+        (uniqueOrigin && !indexedElsewhere))
+    ) {
       if (
-        !record ||
-        record.task !== p.task_id ||
-        (named?.sessionId &&
-          record.nativeId &&
-          bare(client, named.sessionId) !== record.nativeId)
-      )
-        throw Error("续等凭据与当前任务或会话不一致");
-      if (
-        roots.length &&
-        !roots.some(
-          (uri) =>
-            uri.startsWith("file:") &&
-            canonical(fileURLToPath(uri)) === record.actor.project,
-        )
+        (scoped.size && !scoped.has(known.actor.project)) ||
+        (p.project_path && canonical(p.project_path) !== known.actor.project)
       )
         throw Error("续等工作区与原任务不一致");
-      record.lastUsed = now;
-      if (named?.sessionId) record.nativeId = bare(client, named.sessionId);
-      return { actor: record.actor };
+      known.lastUsed = now;
+      return { actor: known.actor };
     }
-    if (p.confirmed_session && !candidates.has(p.confirmed_session))
+    if (exact && p.task_id) {
+      // Accepted tasks can precede the client's first indexed transcript.
+      // The store returns a project only for the exact authenticated role.
+      const args = { task_id: p.task_id, session_id: exact };
+      const locate = () =>
+        control("locate", undefined, args).catch(() => ({}) as Data);
+      let record = await locate();
+      const deadline = Date.now() + 2200;
+      while (record.awaiting_receipt && Date.now() < deadline) {
+        await sleep(150);
+        record = await locate();
+      }
+      const actor = record.actor;
+      if (actor) {
+        if (
+          (scoped.size && !scoped.has(actor.project)) ||
+          (p.project_path && canonical(p.project_path) !== actor.project)
+        )
+          throw Error("会话记录属于其他项目，请核对当前工作区");
+        return { actor };
+      }
+    }
+    if (
+      p.confirmed_session &&
+      !candidates.has(bare(client, p.confirmed_session))
+    )
       throw Error("请先获取候选会话");
     const initial =
       (name === "delegate_task" && p.wait_mode === "await") ||
@@ -72,13 +126,14 @@ export function connectionBinding(server: McpServer, client: string) {
       process.cwd(),
       snapshot.sessions,
       named,
-      p.confirmed_session,
+      p.confirmed_session && bare(client, p.confirmed_session),
       now,
       {
         project: p.project_path,
         session: p.caller_session_id,
         connection: connection + (p.message_id ?? ""),
-        awaiting: initial || (!!named?.sessionId && name !== "delegate_task"),
+        awaiting: initial || (!!exact && name !== "delegate_task"),
+        continuation: !!p.task_id || name === "list_sessions",
       },
     );
     if (!result.actor) {
@@ -96,20 +151,19 @@ export function connectionBinding(server: McpServer, client: string) {
     return {
       actor: result.actor,
       nativeId:
-        (named?.sessionId || p.caller_session_id) &&
-        bare(client, named?.sessionId || p.caller_session_id),
+        exact ||
+        (result.actor.sessionId.startsWith("await-")
+          ? undefined
+          : result.actor.sessionId),
     };
   }
+
   function continuation(result: Data, actor: Data, nativeId?: string) {
-    if (actor.binding !== "await-connection") return result;
-    const token = randomUUID();
-    continuations.set(token, {
-      task: result.task_id ?? result.task?.task_id,
-      actor,
-      nativeId,
-      lastUsed: Date.now(),
-    });
-    return { ...result, binding_token: token };
+    const task = result.task_id ?? result.task?.task_id;
+    if (typeof task !== "string") return result;
+    const token = continuations.get(task)?.token ?? randomUUID();
+    continuations.set(task, { token, actor, nativeId, lastUsed: Date.now() });
+    return { ...result, task_id: task, binding_token: token };
   }
   return { resolve, continuation };
 }

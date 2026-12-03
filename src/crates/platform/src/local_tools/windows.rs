@@ -1,6 +1,6 @@
-use super::{Handler, NO_ANSWER, REQUEST_LIMIT, RESPONSE_LIMIT};
+use super::{request_timeout, Handler, NO_ANSWER, REQUEST_LIMIT, RESPONSE_LIMIT};
 use serde_json::Value;
-use std::{path::Path, sync::Arc, time::Duration};
+use std::{path::Path, sync::Arc};
 pub struct Server(crate::os::pipe::Server);
 impl Server {
     pub fn start(data: &Path, handler: Handler) -> Result<Self, String> {
@@ -24,7 +24,7 @@ pub fn request(data: &Path, request: &Value) -> Result<Value, String> {
         request,
         REQUEST_LIMIT as usize,
         RESPONSE_LIMIT as usize,
-        Duration::from_secs(40),
+        request_timeout(request),
         || false,
     )?
     .ok_or_else(|| NO_ANSWER.into())

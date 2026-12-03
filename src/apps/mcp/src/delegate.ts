@@ -2,6 +2,7 @@ import {
   bare,
   canonical,
   selectModel,
+  requestedModel,
   returnMode,
   waitSegment,
 } from "./binding.ts";
@@ -35,11 +36,17 @@ export async function delegate(
     !defaults.model &&
     !p.effort &&
     !defaults.effort;
-  const available = useClientDefault
-    ? ({} as Data)
-    : await catalog(p.target, actor.project, !!(p.effort ?? defaults.effort));
+  // The Harness plugin checks its current model list after the desktop host
+  // is ready; an offline catalog read must not prevent that launch.
+  const deferredCatalog = p.target === "deepseek";
+  const available =
+    useClientDefault || deferredCatalog
+      ? ({} as Data)
+      : await catalog(p.target, actor.project, !!(p.effort ?? defaults.effort));
   if (available.unavailable) throw Error(available.notice);
-  const choice = selectModel(available, p, defaults);
+  const choice = deferredCatalog
+    ? requestedModel(p, defaults)
+    : selectModel(available, p, defaults);
   let wake = false;
   if (["claude", "deepseek"].includes(installed) && p.wait_mode !== "await") {
     const rows =

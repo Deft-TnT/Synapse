@@ -13,6 +13,7 @@ use std::{
 use tauri::Manager;
 
 mod caller;
+mod synapse_start;
 use caller::with_caller;
 enum ChannelState {
     Disabled,
@@ -153,6 +154,16 @@ fn handle(
         .clone();
     if !active.load(Ordering::Acquire) {
         return Err("Local tools are disabled".into());
+    }
+    if method == "synapse_start_deepseek" {
+        let published = published.as_deref().ok_or("客户端状态正在加载")?;
+        let data = agent_hud_runtime::local_tools_directory()?;
+        return synapse_start::start(
+            published,
+            owners.messages.get().map(Arc::as_ref),
+            &data,
+            &params,
+        );
     }
     if method == "synapse_context" || method == "synapse_open_session" {
         let published = published.as_deref().ok_or("Application data is loading")?;

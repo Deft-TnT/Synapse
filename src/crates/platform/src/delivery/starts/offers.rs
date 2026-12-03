@@ -123,10 +123,21 @@ impl SessionStarts {
     pub fn update_offers_ref(&self) -> &[StartOffer] {
         &self.offers
     }
+    /// Compare an offered folder with a caller spelling, including "~/".
+    pub fn matches_offered_folder(&self, offer: &StartOffer, requested: &str) -> bool {
+        let resolve =
+            |name: &str| project_key(&fs::canonicalize(self.project_folder(name)?).ok()?).ok();
+        resolve(requested).is_some_and(|requested| {
+            offer
+                .folders
+                .iter()
+                .any(|folder| resolve(folder).as_ref() == Some(&requested))
+        })
+    }
     pub(super) fn project_folder(&self, path: &str) -> Option<PathBuf> {
         let expanded = if path == "~" {
             self.config.home.clone()
-        } else if let Some(tail) = path.strip_prefix("~/") {
+        } else if let Some(tail) = path.strip_prefix("~/").or_else(|| path.strip_prefix("~\\")) {
             self.config.home.join(tail)
         } else {
             PathBuf::from(path)

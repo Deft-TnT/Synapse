@@ -14,7 +14,9 @@ use agent_hud_messaging::{
     hand_over, Delivered, Host, Messaging, Pending, Places, Preferences, Step, Turns, QUERY_BUSY,
     QUERY_WAIT_MS,
 };
-use agent_hud_runtime::delivery::{Handoffs, LocalClients, SessionStarts};
+use agent_hud_runtime::delivery::{
+    self, Handoffs, LocalClients, SessionStarts, StartReceipt, StartRequest,
+};
 use serde_json::Value;
 use std::{
     panic::{catch_unwind, AssertUnwindSafe},
@@ -123,6 +125,14 @@ impl AgentMessages {
     /// The group's tools while it is on, as the relay lists them.
     pub(crate) fn tools(snapshot: &Value) -> Value {
         Messaging::tools(&Preferences::read(&snapshot["settings"]))
+    }
+
+    pub(crate) fn start_delegated_deepseek(
+        &self,
+        request: StartRequest,
+    ) -> delivery::Result<StartReceipt> {
+        let starts = self.lock().delegated_deepseek_starts();
+        starts.start_delegated_deepseek(request)
     }
 
     /// One tool call from the relay: `{name, arguments, caller}`. Its words

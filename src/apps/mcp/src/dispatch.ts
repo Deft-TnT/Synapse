@@ -5,6 +5,7 @@ import {
   conversation,
   type Data,
 } from "./native-clients.ts";
+export class DeliveryRefused extends Error {}
 export async function dispatch(
   target: string,
   project: string,
@@ -27,6 +28,7 @@ export async function dispatch(
       undefined,
       notify,
       readOnly ? "read-only" : undefined,
+      title,
     );
   else if (target === "antigravity" && route === "service") {
     const data = await native.conversation("CreateConversation", {
@@ -41,15 +43,13 @@ export async function dispatch(
       route: "ConversationService",
     };
   } else if (target === "deepseek") {
-    const data = await host("start_session", {
-      client: target,
-      folder: project,
-      text,
-      ...(choice.model ? { model: choice.model } : {}),
-      ...(choice.effort ? { reasoningEffort: choice.effort } : {}),
-    });
+    const data = await host("synapse_start_deepseek", { task_id: id });
+    if (data.delivered === false)
+      throw new DeliveryRefused(data.reason || "DeepSeek Harness 拒绝创建会话");
     if (data.delivered !== true)
-      throw Error(data.reason || "Harness did not confirm acceptance");
+      throw Error(
+        data.reason || "DeepSeek Harness 尚未确认首条消息，任务未自动重发",
+      );
     receipt = { session_id: data.sessionId, route: "plugin" };
   } else
     receipt = await native.cliStart(

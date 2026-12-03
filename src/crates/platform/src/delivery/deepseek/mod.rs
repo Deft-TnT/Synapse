@@ -188,7 +188,7 @@ impl DeepSeekChannel {
         if host.is_none() {
             let open = open.ok_or_else(|| {
                 Failure::Unavailable(
-                    "No DeepSeek Harness is running with Agent HUD's plugin; open DeepSeek Harness first".into(),
+                    "未检测到运行中的 DeepSeek Harness 会话插件。请打开已安装插件的客户端。".into(),
                 )
             })?;
             open(OPEN_APP)?;
@@ -200,7 +200,8 @@ impl DeepSeekChannel {
         }
         let host = host.ok_or_else(|| {
             Failure::Unavailable(
-                "DeepSeek Harness opened, but Agent HUD's plugin did not check in".into(),
+                "已请求启动 DeepSeek Harness，但 30 秒内未检测到会话插件。请启用插件后重试。"
+                    .into(),
             )
         })?;
         if request.model.is_some() && host.version < MODEL_VERSION {
@@ -209,17 +210,21 @@ impl DeepSeekChannel {
         if request.reasoning_effort.is_some() && host.version < START_REASONING_VERSION {
             return Err(Failure::Unsupported("DeepSeek Harness must load the updated Agent HUD plugin to choose a reasoning effort at start".into()));
         }
+        let mut model = request.model.clone();
+        if model.is_none() && request.reasoning_effort.is_some() {
+            model = self
+                .models(SystemTime::now())?
+                .select(None, request.reasoning_effort.as_deref())
+                .map_err(Failure::InvalidInput)?
+                .model;
+        }
         self.0
             .ask_start(
                 host.process,
                 &request.request_id,
                 folder,
                 &request.text,
-                selection(
-                    request.model.as_deref(),
-                    request.reasoning_effort.as_deref(),
-                )?
-                .as_ref(),
+                selection(model.as_deref(), request.reasoning_effort.as_deref())?.as_ref(),
                 SystemTime::now(),
             )
             .map_err(failure)?;
@@ -274,7 +279,7 @@ impl DeepSeekChannel {
                 "DeepSeek Harness refused to start a session: {reason}"
             ))),
             Some(Started { expired: true, .. }) => Err(Failure::Unavailable(
-                "The DeepSeek Harness host did not take the request in time".into(),
+                "DeepSeek Harness 会话插件未在请求有效期内接单。".into(),
             )),
             // Created, with the message still on its way; or nothing written
             // yet, and the request may still be taken until it expires.

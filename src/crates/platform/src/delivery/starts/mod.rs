@@ -25,6 +25,8 @@ mod codex_host;
 mod commands;
 mod handoff;
 mod offers;
+mod project_path;
+pub use project_path::{local_project, project_key};
 mod runs;
 mod start;
 mod trust;

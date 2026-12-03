@@ -6,7 +6,7 @@ import { review } from "./review.ts";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { caller, launchedBy } from "./host-tools.ts";
 import { engine } from "./reply.ts";
-import { bare, canonical, waitSegment } from "./binding.ts";
+import { bare, sessionProject, waitSegment } from "./binding.ts";
 import { conversation, checkEvidence, type Data } from "./native-clients.ts";
 import {
   control,
@@ -15,7 +15,7 @@ import {
   shrink,
   evidence,
 } from "./task-bridge.ts";
-import { schemas, agentIds } from "./task-schemas.ts";
+import { schemas, agentIds, collaborationInput } from "./task-schemas.ts";
 import { delegate } from "./delegate.ts";
 import { discover } from "./discovery.ts";
 export function registerCollaboration(server: McpServer) {
@@ -48,7 +48,7 @@ export function registerCollaboration(server: McpServer) {
       name,
       {
         description: descriptions[name] ?? name.replaceAll("_", " "),
-        inputSchema: schema.strict(),
+        inputSchema: collaborationInput(schema),
       },
       async (input, context) => {
         try {
@@ -57,7 +57,7 @@ export function registerCollaboration(server: McpServer) {
             if (!(await ready))
               throw Error("Synapse client registration is invalid");
           }
-          const p = input as Data;
+          const p = input.parsed;
           const meta = caller(context.mcpReq._meta as Data | undefined);
           const credentials = {
             agent: installed,
@@ -65,7 +65,12 @@ export function registerCollaboration(server: McpServer) {
           };
           const snapshot = await engine.request<Data>("synapse_context", {
             ...credentials,
-            call: { parent: launchedBy, caller: meta, name, arguments: p },
+            call: {
+              parent: launchedBy,
+              caller: meta,
+              name,
+              arguments: input.raw,
+            },
           });
           const enabled = (a: string) =>
             snapshot.providers?.some((v: Data) => v.id === a && v.enabled);
@@ -80,17 +85,12 @@ export function registerCollaboration(server: McpServer) {
             if (bound.problem) return bound.problem;
             const actor = bound.actor;
             if (name === "list_sessions" || name === "open_agent_session") {
-              const rows = snapshot.sessions.filter((v: Data) => {
-                try {
-                  return (
-                    enabled(v.source) &&
-                    !v.parentId &&
-                    canonical(v.cwd ?? v.project) === actor.project
-                  );
-                } catch {
-                  return false;
-                }
-              });
+              const rows = snapshot.sessions.filter(
+                (v: Data) =>
+                  enabled(v.source) &&
+                  !v.parentId &&
+                  sessionProject(v) === actor.project,
+              );
               if (
                 name === "list_sessions" &&
                 installed === "antigravity" &&

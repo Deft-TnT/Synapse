@@ -37,7 +37,7 @@ const ANSWER_POLL_MS = 250;
 const APP_LIFETIME_MS = 10_000;
 /** How much of a tool call's arguments an approval card carries. */
 const ARGUMENTS_LIMIT = 8_000;
-const MCP_PREFIXES = ["mcp__agent-hud__", "mcp__synapse__"];
+const MCP_PREFIXES = ["mcp__agent-hud__", "mcp__synapse__", "synapse:"];
 const NAME = /^[A-Za-z0-9_-]{1,128}$/;
 
 export function apply(ctx, config) {

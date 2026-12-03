@@ -21,6 +21,36 @@ impl SessionStarts {
         offers: &[StartOffer],
         by: By,
     ) -> Result<StartReceipt> {
+        self.start_in(request, offers, by, None)
+    }
+
+    /// The Synapse host has validated the caller, task and dispatch reservation.
+    /// The legacy start entry points still require an offered directory.
+    pub fn start_delegated_deepseek(&self, mut request: StartRequest) -> Result<StartReceipt> {
+        if request.provider != Provider::DeepSeek {
+            return Err(Failure::InvalidInput(
+                "协作入口仅接受 DeepSeek Harness 新会话".into(),
+            ));
+        }
+        let asked = Path::new(&request.folder);
+        let folder = local_project(asked)?;
+        let key = project_key(&folder)?;
+        if project_key(asked)? != key {
+            return Err(Failure::Rejected(
+                "项目路径已指向其他目录，请重新确认".into(),
+            ));
+        }
+        request.folder = key;
+        self.start_in(request, &[], By::Agent, Some(folder))
+    }
+
+    fn start_in(
+        &self,
+        request: StartRequest,
+        offers: &[StartOffer],
+        by: By,
+        delegated: Option<PathBuf>,
+    ) -> Result<StartReceipt> {
         if request.provider.abilities().starts == crate::delivery::Starts::Nobody {
             return Err(Failure::Unsupported(format!(
                 "Agent HUD does not start {} sessions",
@@ -93,7 +123,7 @@ impl SessionStarts {
                         "The installed Claude CLI does not advertise this effort".into(),
                     ));
                 }
-            } else {
+            } else if delegated.is_none() {
                 let selected = self
                     .models(request.provider)?
                     .select(request.model.as_deref(), Some(effort))
@@ -102,34 +132,10 @@ impl SessionStarts {
                 request.reasoning_effort = selected.reasoning_effort;
             }
         }
-        let offer = offers
-            .iter()
-            .find(|offer| offer.provider == request.provider)
-            .ok_or_else(|| {
-                Failure::Unavailable(
-                    "This client currently offers no project or independent task".into(),
-                )
-            })?;
         let independent = request.folder.is_empty();
-        let folder = if independent {
-            if !offer.without_folder {
-                return Err(Failure::Rejected(
-                    "Independent tasks are not offered".into(),
-                ));
-            }
-            self.config
-                .task_root
-                .join(request.provider.as_str())
-                .join(&request.request_id)
-        } else {
-            if !offer.folders.contains(&request.folder) {
-                return Err(Failure::Rejected(
-                    "Only an offered project folder may be selected".into(),
-                ));
-            }
-            self.project_folder(&request.folder)
-                .filter(|path| path.is_dir())
-                .ok_or_else(|| Failure::Unavailable("The offered folder no longer exists".into()))?
+        let folder = match delegated {
+            Some(folder) => folder,
+            None => self.checked_offer(&request, offers)?,
         };
         if independent {
             if request.provider == Provider::Claude {
@@ -218,6 +224,37 @@ impl SessionStarts {
         }
         atomic_json(&key, &json!({"fingerprint":fingerprint,"receipt":receipt}))?;
         Ok(receipt)
+    }
+
+    fn checked_offer(&self, request: &StartRequest, offers: &[StartOffer]) -> Result<PathBuf> {
+        let offer = offers
+            .iter()
+            .find(|offer| offer.provider == request.provider)
+            .ok_or_else(|| {
+                Failure::Unavailable(
+                    "This client currently offers no project or independent task".into(),
+                )
+            })?;
+        if request.folder.is_empty() {
+            if !offer.without_folder {
+                return Err(Failure::Rejected(
+                    "Independent tasks are not offered".into(),
+                ));
+            }
+            return Ok(self
+                .config
+                .task_root
+                .join(request.provider.as_str())
+                .join(&request.request_id));
+        }
+        if !self.matches_offered_folder(offer, &request.folder) {
+            return Err(Failure::Rejected(
+                "Only an offered project folder may be selected".into(),
+            ));
+        }
+        self.project_folder(&request.folder)
+            .filter(|path| path.is_dir())
+            .ok_or_else(|| Failure::Unavailable("The offered folder no longer exists".into()))
     }
 }
 
