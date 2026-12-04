@@ -1,7 +1,7 @@
 use super::{
     scheduler::{canonical_project, prompt},
     store::{authenticate, db, load, required, same},
-    Result,
+    Result, AGENTS,
 };
 use agent_hud_platform::delivery::{Provider, StartRequest};
 use serde_json::{json, Value};
@@ -35,6 +35,28 @@ pub fn deepseek_start(root: &Path, request: &Value) -> Result<(StartRequest, Opt
         },
         task["resume_session_id"].as_str().map(str::to_owned),
     ))
+}
+
+// Only a committed native receipt in the caller's own project can authorize an unindexed open.
+pub fn verified_executor_project(root: &Path, request: &Value) -> Result<String> {
+    let agent = authenticate(root, request)?;
+    let task = load(&db(root)?, required(request, "task_id")?)?;
+    let target = required(request, "target")?;
+    let requested = required(request, "id")?;
+    let project = required(&task, "project")?;
+    let actor = &request["actor"];
+    if task["origin"]["client"] != agent
+        || !same(&task["origin"], actor)
+        || !AGENTS.contains(&target)
+        || task["executor"]["client"] != target
+        || task["executor"]["sessionId"] != requested
+        || task["executor"]["project"] != project
+        || !task["receipt"].is_object()
+        || canonical_project(project)? != project
+    {
+        return Err("任务与发起会话、项目或执行会话不匹配".into());
+    }
+    Ok(project.to_owned())
 }
 
 // The relay supplies the exact native identity from the host, even if the

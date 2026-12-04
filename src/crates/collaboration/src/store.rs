@@ -61,6 +61,31 @@ pub(super) fn save(c: &Connection, t: &mut Value, state: &str) -> Result<()> {
     )?;
     Ok(())
 }
+pub fn auto_open_session(root: &Path, preference: Option<bool>) -> Result<bool> {
+    auto_open_preference(&db(root)?, preference)
+}
+
+pub(super) fn auto_open_preference(c: &Connection, preference: Option<bool>) -> Result<bool> {
+    if let Some(enabled) = preference {
+        c.execute(
+            "INSERT INTO prefs VALUES('_global',?1) ON CONFLICT(agent) DO UPDATE SET
+             body=json_set(prefs.body,'$.auto_open_session',json_extract(excluded.body,'$.auto_open_session'))",
+            [json!({"auto_open_session":enabled}).to_string()],
+        )?;
+        return Ok(enabled);
+    }
+    let enabled = c
+        .query_row(
+            "SELECT json_extract(body,'$.auto_open_session') FROM prefs WHERE agent='_global'",
+            [],
+            |r| r.get::<_, Option<bool>>(0),
+        )
+        .optional()?
+        .flatten()
+        .unwrap_or(false);
+    Ok(enabled)
+}
+
 pub fn settings(root: &Path, agent: &str, body: Option<&Value>) -> Result<Value> {
     if !AGENTS.contains(&agent) {
         return Err("Unknown agent".into());
@@ -75,6 +100,9 @@ pub fn settings(root: &Path, agent: &str, body: Option<&Value>) -> Result<Value>
             params![agent, b.to_string()],
         )?;
     }
+    read_settings(&c, agent)
+}
+pub(super) fn read_settings(c: &Connection, agent: &str) -> Result<Value> {
     let s: Option<String> = c
         .query_row("SELECT body FROM prefs WHERE agent=?", [agent], |r| {
             r.get(0)

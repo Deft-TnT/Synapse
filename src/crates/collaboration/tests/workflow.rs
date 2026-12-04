@@ -550,3 +550,66 @@ fn continuation_uses_the_original_session_and_only_the_new_round_diff() {
     let patch = done["task"]["scoped_diff"]["patch"].as_str().unwrap();
     assert!(patch.contains("+second round") && !patch.contains("first round"));
 }
+
+#[test]
+fn resume_selection_preserves_validated_values_and_uses_current_defaults_when_missing() {
+    let f = Fixture::new();
+    let first = f
+        .run(
+            "create",
+            "antigravity",
+            json!({"message_id":"old","task":"check","target":"codex","review":false}),
+        )
+        .unwrap();
+    let id = &first["task"]["task_id"];
+    f.run(
+        "accepted",
+        "antigravity",
+        json!({"task_id":id,"session_id":"codex"}),
+    )
+    .unwrap();
+    f.run(
+        "result",
+        "codex",
+        json!({"task_id":id,"report":{"work":"done"},"evidence":{"model":"old","effort":"high"}}),
+    )
+    .unwrap();
+    let create = |message| json!({"message_id":message,"task":"check","target":"codex","review":false,"access":"read","continue_task_id":id});
+    core::settings(
+        f.data.path(),
+        "codex",
+        Some(&json!({"model":"new","effort":"low"})),
+    )
+    .unwrap();
+    let with_default = f
+        .run("create", "antigravity", create("new-default"))
+        .unwrap();
+    assert_eq!(
+        with_default["task"]["model_request"],
+        json!({"model":"new","effort":"low"})
+    );
+    let mut explicit = create("explicit");
+    explicit["model"] = json!("explicit");
+    explicit["effort"] = json!("medium");
+    assert_eq!(
+        f.run("create", "antigravity", explicit).unwrap()["task"]["model_request"],
+        json!({"model":"explicit","effort":"medium"})
+    );
+    core::settings(
+        f.data.path(),
+        "codex",
+        Some(&json!({"model":"new","effort":null})),
+    )
+    .unwrap();
+    assert_eq!(
+        f.run("create", "antigravity", create("changed-only"))
+            .unwrap()["task"]["model_request"],
+        json!({"model":"new","effort":null})
+    );
+    let mut checked = create("validated");
+    checked["selection"] = json!({"model":"checked","effort":null});
+    assert_eq!(
+        f.run("create", "antigravity", checked).unwrap()["task"]["model_request"],
+        json!({"model":"checked","effort":null})
+    );
+}

@@ -11,7 +11,7 @@ mod store;
 use rusqlite::TransactionBehavior;
 use serde_json::{json, Value};
 use std::path::Path;
-pub use store::{archive_completed, events, rows, seen, settings};
+pub use store::{archive_completed, auto_open_session, events, rows, seen, settings};
 use store::{authenticate, db, load, now, public_task, required, same, save};
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 pub const AGENTS: [&str; 4] = ["codex", "claude", "antigravity", "deepseek"];
@@ -288,6 +288,7 @@ pub fn operate(root: &Path, request: &Value) -> Result<Value> {
         t
     };
     store::record(&tx, &key, mid, &payload, &t)?;
+    let auto_open = action == "accepted" && store::auto_open_preference(&tx, None).unwrap_or(false);
     tx.commit()?;
-    Ok(json!({"task":public_task(t),"duplicate":false}))
+    Ok(json!({"task":public_task(t),"duplicate":false,"auto_open_session":auto_open}))
 }

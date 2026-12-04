@@ -126,6 +126,14 @@ try {
     strip.goto(url + "/?surface=strip"),
     notice.goto(url + "/?surface=notice"),
   ]);
+  const intro = main.getByRole("dialog", { name: "思脉星轨 · 四端汇流" });
+  await intro.waitFor();
+  await main.waitForFunction(
+    () => document.querySelector(".launch-intro")?.dataset.playing === "true",
+  );
+  assert.equal(await intro.locator(".launch-star").count(), 4);
+  await main.keyboard.press("Escape");
+  await intro.waitFor({ state: "hidden", timeout: 800 });
   await main.locator(".task").first().waitFor();
   assert.equal(await main.locator(".task").count(), 2);
   await main.getByText("5 小时额度", { exact: true }).waitFor();
@@ -156,6 +164,33 @@ try {
   await strip.getByRole("button", { name: "打开会话 并发任务 A" }).click();
   assert(calls.some((c) => c.method === "open_session" && c.params.id === "a"));
   await main.getByRole("button", { name: "设置", exact: true }).click();
+  await main.bringToFront();
+  await main.getByRole("button", { name: "重播启动动画" }).click();
+  await intro.locator(".launch-emblem").waitFor();
+  const duration = await main.evaluate(
+    () =>
+      new Promise((resolve) => {
+        const overlay = document.querySelector(".launch-intro");
+        const started = performance.now();
+        const observer = new MutationObserver(() => {
+          if (overlay.isConnected) return;
+          observer.disconnect();
+          resolve(performance.now() - started);
+        });
+        observer.observe(document.getElementById("root"), {
+          childList: true,
+          subtree: true,
+        });
+      }),
+  );
+  assert.ok(
+    duration > 1740 && duration <= 2050,
+    "Visible replay duration was " + duration,
+  );
+  await main.getByRole("button", { name: "重播启动动画" }).click();
+  await intro.locator(".launch-star").first().waitFor({ state: "attached" });
+  await intro.click({ position: { x: 35, y: 35 } });
+  await intro.waitFor({ state: "hidden", timeout: 800 });
   for (let mask = 0; mask < 16; mask++) {
     const expected = names.filter((_, i) => !!(mask & (1 << i)));
     for (let i = 0; i < 4; i++)
@@ -211,6 +246,7 @@ try {
   }
   await main.getByLabel("Codex 悬浮条图标").uncheck();
   await main.reload();
+  assert.equal(await intro.count(), 0);
   await main.getByRole("button", { name: "设置", exact: true }).click();
   assert.equal(await main.getByLabel("Codex 悬浮条图标").isChecked(), false);
   const at = new Date().toISOString();
@@ -239,6 +275,85 @@ try {
   await main.keyboard.press("Control+2");
   await main.getByText("暂无协作记录").waitFor();
   assert.deepEqual(errors, []);
+  const native = await browser.newContext({
+    colorScheme: "dark",
+    reducedMotion: "reduce",
+  });
+  await native.addInitScript((data) => {
+    localStorage.setItem("synapse.checkUpdatesAtStartup", "false");
+    let callbackId = 0;
+    globalThis.isTauri = true;
+    window.__TAURI_INTERNALS__ = {
+      metadata: {
+        currentWindow: { label: "main" },
+        currentWebview: { label: "main" },
+      },
+      transformCallback: () => ++callbackId,
+      invoke: async (cmd, args) => {
+        switch (cmd) {
+          case "synapse_main_ready":
+            await new Promise((r) => setTimeout(r, 230));
+            return true;
+          case "startup_mode":
+            return { demo: true };
+          case "window_activity":
+            return { active: true };
+          case "cached_snapshot":
+            return { snapshot: data, error: null };
+          case "desktop_preferences":
+            return { revision: 0, values: { theme: "dark" } };
+          case "client_launcher":
+            return {};
+          case "plugin:app|version":
+            return "1.0.1";
+          case "collaboration_settings":
+            return { defaults: {}, installation: {} };
+          case "collaboration_auto_open_session":
+            if (typeof args.enabled === "boolean")
+              localStorage.setItem("fixture.auto-open", String(args.enabled));
+            return localStorage.getItem("fixture.auto-open") === "true";
+          default:
+            return null;
+        }
+      },
+    };
+  }, snapshot);
+  const desktop = await native.newPage();
+  await desktop.goto(url);
+  const nativeIntro = desktop.getByRole("dialog", {
+    name: "思脉星轨 · 四端汇流",
+  });
+  assert.equal(await nativeIntro.getAttribute("data-playing"), "false");
+  await desktop.waitForFunction(
+    () => document.querySelector(".launch-intro")?.dataset.playing === "true",
+  );
+  assert.equal(
+    await nativeIntro.evaluate((e) => getComputedStyle(e).animationDuration),
+    "0.35s",
+  );
+  await nativeIntro.waitFor({ state: "hidden", timeout: 850 });
+  await desktop.getByRole("button", { name: "设置", exact: true }).click();
+  const autoOpen = desktop.getByRole("checkbox", {
+    name: "派发后自动打开执行会话",
+  });
+  assert.equal(await autoOpen.isChecked(), false);
+  await autoOpen.check();
+  await desktop.reload();
+  await autoOpen.waitFor();
+  await desktop.waitForFunction(
+    () =>
+      document.querySelector('input[aria-label="派发后自动打开执行会话"]')
+        .checked,
+  );
+  assert.equal(await autoOpen.isChecked(), true);
+  await autoOpen.uncheck();
+  await desktop.reload();
+  await autoOpen.waitFor();
+  assert.equal(await autoOpen.isChecked(), false);
+  await native.close();
+  console.log(
+    "PASS · visible launch timing, Escape and click dismissal, About replay, reduced motion and persisted automatic session toggle",
+  );
   console.log(
     "PASS · 16 combinations, persistent independent switches, task dedup, client navigation, notification queue, three-window themes, system change and tabular numbers",
   );

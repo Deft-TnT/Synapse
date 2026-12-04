@@ -57,6 +57,14 @@ pub(crate) fn script(app: &tauri::AppHandle) -> String {
     if agent_hud_runtime::product::selected() {
         script.push_str("window.__synapseTheme = ");
         script.push_str(&format!("{:?};", preference(app).name()));
+        let introduced = app
+            .state::<crate::synapse::main_window::MainWindow>()
+            .introduced();
+        script.push_str(if introduced {
+            "window.__synapseIntroPlayed = true;"
+        } else {
+            ""
+        });
     }
     script
 }

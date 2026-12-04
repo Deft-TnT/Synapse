@@ -199,6 +199,10 @@ impl NativePlatform {
         os::open_session_url(&url)?;
         Ok(true)
     }
+    /// Opens only a native Codex thread link accepted by the navigation registry.
+    pub fn open_codex_thread(&self, id: &str) -> Result<bool, String> {
+        self.navigate_session(&serde_json::json!({"kind":"codex-thread","id":id}))
+    }
     /// A web page in the system's browser: only `https` addresses, so a
     /// window's link can never start a program or open a file.
     pub fn open_link(&self, url: &str) -> Result<bool, String> {

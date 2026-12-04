@@ -221,3 +221,8 @@ details[open] > :not(summary),
     transition-duration: 0s !important;
   }
 }
+
+.setting-help {
+  display: block;
+  margin-top: 3px;
+}

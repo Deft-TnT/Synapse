@@ -14,6 +14,15 @@
 | P7 | 真机闭环、安装包与使用文档 | x64 安装包和文档已交付；12 条真机路径待环境 |
 
 
+## Synapse · 思脉 v1.0.1（2026-12-04）
+
+- 「协作投递服务」新增默认关闭的「派发后自动打开执行会话」，全局值保存在 `collaboration.sqlite` 的 `prefs._global`。派发或续接的原生回执提交后，打开请求核对发起会话、项目、目标端与原生会话 ID。Codex 可直接定位尚未进入索引的新线程，其他客户端刷新并确认可用的原生入口后打开。打开失败不改变任务状态。
+- 续接时，本次显式模型与推理等级优先，其次取最新交接设置。同一模型可继承上轮推理等级，换模型时不继承上轮等级。Codex 在 `turn/start` 应用续接参数，原生身份与目录仍严格核对；回传时使用当轮 rollout 核验。
+- Windows 已登录 Codex CLI `0.173.0-alpha.4.1` 实测通过。生产适配器对线程 `01a23ef1-d019-7c31-8991-385ccaf211f7` 先执行 `gpt-6.2-astra / xhigh`，再以同线程 ID 续接 `gpt-6.2-sol / low`。两个原生 turn 均完成，真实助手输出与 `turn_context` 按 turn ID 对齐，校验均为 `VERIFIED`。独立原生协议探针确认 `thread/resume` 可返回上一轮设置。Claude Code、官方 agy CLI、DeepSeek Harness 的续接传参由自动化覆盖。
+- 「思脉星轨 · 四端汇流」随主窗可见开始播放，常规约 1.95 秒，减少动态模式 350 毫秒，可跳过或在关于页重播。前端 JS 与 CSS 打包合计增加约 8.7 KB，品牌图复用原有 128px 资源。Playwright 验证可见时序、跳过、重播、减少动态模式和开关持久化。Windows 实窗覆盖冷启动显示、托盘重建不重播、开关默认关闭和重建后的持久化。
+- Rust 1,639 项通过、4 项默认忽略。Node 343 项通过、1 项跳过。全量验证、TypeScript、文件规范与严格 Clippy 通过。真实 MCP stdio 结合模拟客户端的集成测试覆盖自动打开失败后正常回传。
+- 本机签名 NSIS 为 `D:\CodexData\Artifacts\Synapse-Final\Synapse_1.0.1_x64-setup.exe`，共 54,033,035 字节，SHA-256 为 `3a6e6a7cb5c1ee9ee4f4650e104ad6cde9dac4db66369be8f5818c90bda6df8a`。可用现有更新公钥验证。便携版、签名、校验表在同目录的 `v1.0.1` 子目录。已准备本地提交，等用户确认后再推送。[v1.0.1 发版说明](docs/releases/v1.0.1.md)
+
 ## Synapse · 思脉 v1.0.0（2026-12-04）
 
 - 正式版 Windows x64 NSIS 与 Release 便携文件存放在 `D:\CodexData\Artifacts\Synapse-Final`。本机签名安装包 SHA-256 为 `e130b31067eeb01a2720968e80df39de48f907e7d33691cca0301915080e31aa`，签名与公钥校验通过。GitHub Actions 从相同发布标签构建公开安装包，并生成公开附件的独立校验值。

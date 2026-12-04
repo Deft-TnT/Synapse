@@ -97,3 +97,52 @@ fn folder_spelling_does_not_change_message_identity() {
     assert_eq!(retry["duplicate"], true);
     assert_eq!(initial["task"]["task_id"], retry["task"]["task_id"]);
 }
+
+#[test]
+fn auto_open_global_preference_is_separate_and_requires_the_exact_accepted_receipt() {
+    let f = Fixture::new();
+    let root = f.data.path();
+    assert!(!core::auto_open_session(root, None).unwrap());
+    let saved = json!({"model":"different","effort":"low","repair_limit":1});
+    core::settings(root, "codex", Some(&saved)).unwrap();
+    let create =
+        |id| json!({"message_id":id,"target":"antigravity","task":"open fixture","access":"read"});
+    let t = f.run("create", "codex", create("first")).unwrap()["task"].clone();
+    assert_eq!(
+        f.run(
+            "accepted",
+            "codex",
+            json!({"task_id":t["task_id"],"session_id":"one","receipt":{"session_id":"one"}})
+        )
+        .unwrap()["auto_open_session"],
+        false
+    );
+    assert!(core::auto_open_session(root, Some(true)).unwrap());
+    assert_eq!(core::settings(root, "codex", None).unwrap(), saved);
+    let t = f.run("create", "codex", create("second")).unwrap()["task"].clone();
+    let mut request = json!({"agent":"codex","token":format!("{:0<64}","codex"),
+        "actor":t["origin"],"task_id":t["task_id"],"target":"antigravity","id":"fresh"});
+    assert!(core::dispatch::verified_executor_project(root, &request).is_err());
+    assert_eq!(
+        f.run(
+            "accepted",
+            "codex",
+            json!({"task_id":t["task_id"],"session_id":"fresh","receipt":{"session_id":"fresh"}})
+        )
+        .unwrap()["auto_open_session"],
+        true
+    );
+    assert_eq!(
+        core::dispatch::verified_executor_project(root, &request).unwrap(),
+        t["project"]
+    );
+    for field in ["target", "id", "token", "agent"] {
+        let mut forged = request.clone();
+        forged[field] = json!("claude");
+        assert!(core::dispatch::verified_executor_project(root, &forged).is_err());
+    }
+    request["actor"]["project"] = json!(tempfile::tempdir().unwrap().path());
+    assert!(core::dispatch::verified_executor_project(root, &request).is_err());
+    assert!(!core::auto_open_session(root, Some(false)).unwrap());
+    assert!(!core::auto_open_session(root, None).unwrap());
+}

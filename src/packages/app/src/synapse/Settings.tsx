@@ -1,3 +1,4 @@
+import { AutoOpenSession } from "./AutoOpenSession";
 import { SoftwareUpdate } from "./SoftwareUpdate";
 import { QuotaSettings } from "./QuotaSettings";
 import { useEffect, useState, type ReactNode } from "react";
@@ -46,6 +47,7 @@ export function Toggle({
 }
 type Props = {
   version: string;
+  replayIntro: () => void;
   setIntervalMinutes: (n: number) => void;
   connectAgy: (paths: string[]) => void;
   p: Preferences;
@@ -58,6 +60,7 @@ type Props = {
 };
 export function Settings({
   version,
+  replayIntro,
   setIntervalMinutes,
   connectAgy,
   p,
@@ -143,6 +146,7 @@ export function Settings({
             onChange={() => setCollaboration(!s?.settings.agentMessages)}
           />
         </Row>
+        <AutoOpenSession />
       </section>
       <QuotaSettings {...{ s, busy, setIntervalMinutes, connectAgy }} />
       <CollaborationSettings />
@@ -299,6 +303,9 @@ export function Settings({
           </div>
         </div>
         <SoftwareUpdate />
+        <div className="setting-row">
+          <button onClick={replayIntro}>重播启动动画</button>
+        </div>
       </section>
     </>
   );

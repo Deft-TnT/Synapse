@@ -1,3 +1,4 @@
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -63,6 +64,18 @@ for (const [origin, target] of [
         encoding: "utf8",
       });
       assert.equal(init.status, 0, init.stderr);
+      if (origin === "antigravity") {
+        const prefs = new DatabaseSync(
+          join(data, "collaboration", "collaboration.sqlite"),
+        );
+        prefs.exec(
+          "CREATE TABLE IF NOT EXISTS prefs(agent TEXT PRIMARY KEY, body TEXT NOT NULL)",
+        );
+        prefs
+          .prepare("INSERT INTO prefs VALUES(?,?)")
+          .run("_global", '{"auto_open_session":true}');
+        prefs.close();
+      }
       const credentials = {
         [origin]: "a".repeat(64),
         [target]: "b".repeat(64),
@@ -171,6 +184,10 @@ for (const [origin, target] of [
         "EXECUTING",
       );
       if (target === "codex") {
+        const log = readFileSync(join(root, "native.log"), "utf8");
+        if (origin === "antigravity")
+          assert.match(log, /auto-open codex-1 refused/);
+        else assert.doesNotMatch(log, /auto-open/);
         assert.match(
           readFileSync(join(root, "native.log"), "utf8"),
           /project\/create\s+thread\/start\s+thread\/name\/set\s+turn\/start\s+shell denied\s+submit_result approved/,

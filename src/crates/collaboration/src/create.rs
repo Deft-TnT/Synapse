@@ -1,5 +1,5 @@
-use super::store::{load, now, required, save};
-use super::{same, scheduler::canonical_project, settings, Result, AGENTS};
+use super::store::{load, now, read_settings, required, save};
+use super::{same, scheduler::canonical_project, Result, AGENTS};
 use rusqlite::{params, Transaction};
 use serde_json::{json, Value};
 use std::path::Path;
@@ -39,17 +39,17 @@ pub(super) fn create(tx: &Transaction<'_>, root: &Path, actor: &Value, p: &Value
         return Err("Handoff cycle or handoff limit".into());
     }
     chain.as_array_mut().unwrap().push(json!(target));
+    let selection = if p["selection"].is_object() {
+        p["selection"].clone()
+    } else {
+        fallback_selection(p, &read_settings(tx, target)?, &continuation)
+    };
     let mut task = json!({"task_id":id,"parent_task_id":p["parent_task_id"],"continued_from_task_id":p["continue_task_id"],"resume_session_id":continuation["session"],"chain":chain,"final_owner":final_owner,
             "project":project,"origin":actor,"reviewer":p.get("bound_reviewer").unwrap_or(actor),"executor":{"client":target,"sessionId":null,"project":project},
             "task":required(p,"task")?,"acceptance":p["acceptance"],"title":p["title"],"requirement":p["requirement"],
             "access":p["access"].as_str().unwrap_or("write"),"route":p["route"],"baseline_snapshot":null,"created_at":now(),"wait_mode":p["wait_mode"],"review":p["review"].as_bool().unwrap_or(true),
-            "repair_limit":settings(root,agent,None)?["repair_limit"].as_u64().unwrap_or(0).min(p["repair_rounds"].as_u64().unwrap_or(0)).min(3),
-            "round":0,"model_request":p["selection"],"model_status":"REQUESTED"});
-    for key in ["model", "effort"] {
-        if p[key].is_null() && continuation[key].is_string() {
-            task["model_request"][key] = continuation[key].clone();
-        }
-    }
+            "repair_limit":read_settings(tx,agent)?["repair_limit"].as_u64().unwrap_or(0).min(p["repair_rounds"].as_u64().unwrap_or(0)).min(3),
+            "round":0,"model_request":selection,"model_status":"REQUESTED"});
     if let Some(id) = p["parent_task_id"].as_str() {
         let mut parent = load(tx, id)?;
         if !parent["children"].is_array() {
@@ -68,6 +68,24 @@ pub(super) fn create(tx: &Transaction<'_>, root: &Path, actor: &Value, p: &Value
     save(tx, &mut task, "QUEUED")?;
     super::scheduler::claim(tx, root, &mut task)?;
     Ok(task)
+}
+
+fn fallback_selection(p: &Value, saved: &Value, continuation: &Value) -> Value {
+    let previous = continuation["model"].as_str();
+    let model = p["model"]
+        .as_str()
+        .filter(|model| *model != "default")
+        .or(saved["model"].as_str())
+        .or(previous);
+    let effort = p["effort"]
+        .as_str()
+        .or(saved["effort"].as_str())
+        .or_else(|| {
+            (model == previous)
+                .then(|| continuation["effort"].as_str())
+                .flatten()
+        });
+    json!({"model":model,"effort":effort})
 }
 
 pub(super) fn normalize_params(project: &str, params: &mut Value) -> Result<()> {

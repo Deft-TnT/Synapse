@@ -58,12 +58,26 @@ export async function deliver(t: Data, actor: Data) {
       t.access === "read",
       t.resume_session_id ?? undefined,
     );
-    await ctl("accepted", {
+    const sessionId = bare(t.executor.client, receipt.session_id);
+    const committed = await ctl("accepted", {
       task_id: id,
-      session_id: bare(t.executor.client, receipt.session_id),
+      session_id: sessionId,
       receipt,
     });
     accepted = true;
+    if (committed.auto_open_session === true && !committed.duplicate)
+      void Promise.resolve()
+        .then(() =>
+          engine.request("synapse_open_session", {
+            agent: actor.client,
+            token: process.env.SYNAPSE_CREDENTIAL,
+            actor,
+            target: t.executor.client,
+            id: sessionId,
+            task_id: id,
+          }),
+        )
+        .catch(() => {});
     if (pending) notify(pending.state, pending.msg);
   } catch (e) {
     await fault(

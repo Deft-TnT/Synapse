@@ -7,6 +7,7 @@ import {
   returnMode,
   waitSegment,
 } from "./binding.ts";
+import { handoffDefaults } from "./handoff-model.ts";
 import { deliver, watchQueue } from "./queue.ts";
 import { catalog, control, host } from "./task-bridge.ts";
 import { command, type Data } from "./native-clients.ts";
@@ -46,23 +47,30 @@ export async function delegate(
     if (auth.loggedIn !== true)
       throw Error("Claude Code CLI has no confirmed signed-in context");
   }
-  const defaults = p.continue_task_id
-    ? await ctl("continuation", p)
-    : await control("defaults", undefined, {}, p.target);
+  const [saved, previous] = await Promise.all([
+    control("defaults", undefined, {}, p.target),
+    p.continue_task_id ? ctl("continuation", p) : {},
+  ]);
+  const defaults = handoffDefaults(p, saved, previous);
   const useClientDefault =
-    p.target === "codex" &&
-    (!p.model || p.model === "default") &&
-    !defaults.model &&
-    !p.effort &&
-    !defaults.effort;
+    p.target === "codex" && !defaults.model && !defaults.effort;
   // The Harness plugin checks its current model list after the desktop host
   // is ready; an offline catalog read must not prevent that launch.
   const deferredCatalog = p.target === "deepseek";
   const available =
     useClientDefault || deferredCatalog
       ? ({} as Data)
-      : await catalog(p.target, actor.project, !!(p.effort ?? defaults.effort));
-  if (available.unavailable) throw Error(available.notice);
+      : await catalog(
+          p.target,
+          actor.project,
+          !!(defaults.effort || p.continue_task_id),
+        );
+  if (available.unavailable)
+    throw Error(
+      p.target === "antigravity" && p.continue_task_id
+        ? "续接 Antigravity 原会话需要已登录的官方 agy CLI。"
+        : available.notice,
+    );
   const choice = deferredCatalog
     ? requestedModel(p, defaults)
     : selectModel(available, p, defaults);

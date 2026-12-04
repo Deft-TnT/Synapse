@@ -47,19 +47,43 @@ function Find-Control($root, [string]$name) {
         [System.Windows.Automation.AutomationElement]::NameProperty, $name)
     $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
 }
+function Find-CheckBox($root, [string]$name) {
+    $condition = [System.Windows.Automation.AndCondition]::new(
+        [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty, $name),
+        [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::CheckBox))
+    $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
+}
 try {
-    for ($attempt = 0; $attempt -lt 80; $attempt++) {
+    $sawIntro = $false
+    for ($attempt = 0; $attempt -lt 180; $attempt++) {
         $main = [SynapseWindows]::Owned($process.Id) |
             Where-Object { [SynapseWindows]::Width($_) -gt 500 } | Select-Object -First 1
         if ($main) {
             $root = [System.Windows.Automation.AutomationElement]::FromHandle($main)
+            $skip = Find-Control $root "点击或按 Esc 跳过"
+            if ($skip -and $skip.Current.IsEnabled -and [SynapseWindows]::IsWindowVisible($main)) { $sawIntro = $true }
             $settings = Find-Control $root "设置"
             if ($settings) { break }
         }
-        Start-Sleep -Milliseconds 300
+        Start-Sleep -Milliseconds 110
     }
+    if (!$sawIntro) { throw "Cold-start intro was not visible in the Release window" }
     if (!$settings) { throw "Settings did not become available" }
     $settings.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    for ($attempt = 0; $attempt -lt 70; $attempt++) {
+        $autoOpen = Find-CheckBox $root "派发后自动打开执行会话"
+        if ($autoOpen -and $autoOpen.Current.IsEnabled) { break }
+        Start-Sleep -Milliseconds 100
+    }
+    if (!$autoOpen -or !$autoOpen.Current.IsEnabled) { throw "Auto-open preference failed to load" }
+    $autoToggle = $autoOpen.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+    if ($autoToggle.Current.ToggleState -ne "Off") { throw "Auto-open was enabled by default" }
+    $autoToggle.Toggle()
+    for ($attempt = 0; $attempt -lt 30; $attempt++) {
+        if ($autoToggle.Current.ToggleState -eq "On" -and $autoOpen.Current.IsEnabled) { break }
+        Start-Sleep -Milliseconds 100
+    }
+    if ($autoToggle.Current.ToggleState -ne "On") { throw "Auto-open preference failed to save" }
     $registry = Get-Content -Raw -Encoding utf8 (Join-Path $PSScriptRoot "../../../packages/protocol/synapse-agents.json") | ConvertFrom-Json
     if (@([SynapseWindows]::Owned($process.Id)).Count -ne 2) { throw "An idle notice HWND was allocated" }
     foreach ($mask in 0..([math]::Pow(2, $registry.Count) - 1)) {
@@ -98,10 +122,7 @@ try {
         if (!$ok) { throw "Unexpected native floating window visibility or width for mask $mask" }
     }
     Write-Output "Passed 16 icon combinations and zero-icon HWND release."
-    $barCondition = [System.Windows.Automation.AndCondition]::new(
-        [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty, "显示桌面悬浮条"),
-        [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::CheckBox))
-    $bar = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $barCondition)
+    $bar = Find-CheckBox $root "显示桌面悬浮条"
     $bar.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
     for ($attempt = 0; $attempt -lt 60; $attempt++) {
         if (@([SynapseWindows]::Owned($process.Id)).Count -eq 1) { break }
@@ -136,6 +157,12 @@ try {
             Start-Sleep -Milliseconds 250
         }
         if (!$reopened -or !(Find-Control $newRoot "关于与软件更新")) { throw "Main window did not restore its settings page" }
+        if (Find-Control $newRoot "点击或按 Esc 跳过") { throw "Intro replayed on main window restoration" }
+        $autoOpen = Find-CheckBox $newRoot "派发后自动打开执行会话"
+        if (!$autoOpen -or $autoOpen.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -ne "On") {
+            throw "Auto-open preference did not survive main WebView recreation"
+        }
+        Write-Output "Passed real Release launch intro and persistent automatic session toggle."
         Write-Output "Passed dedicated strip toggle and main close/recreate with settings preserved."
 
         # Stage one event in the isolated test store. The notification itself

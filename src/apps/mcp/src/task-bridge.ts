@@ -71,13 +71,13 @@ export function host(name: string, args: Data, actor?: Data, write = false) {
 export async function catalog(
   target: string,
   cwd: string,
-  requireEffort = false,
+  requireAgy = false,
   io = { command, host },
 ): Promise<Data> {
   if (target === "codex") return codexCatalog(cwd);
   if (target === "antigravity") {
     if (
-      !requireEffort &&
+      !requireAgy &&
       process.env.ANTIGRAVITY_LS_ADDRESS &&
       process.env.ANTIGRAVITY_CSRF_TOKEN &&
       process.env.ANTIGRAVITY_PROJECT_ID &&

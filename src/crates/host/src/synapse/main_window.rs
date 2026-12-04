@@ -1,4 +1,10 @@
-use std::{sync::Mutex, time::Duration};
+use std::{
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex,
+    },
+    time::Duration,
+};
 use tauri::{Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
 
 pub(super) struct Placement {
@@ -9,8 +15,13 @@ pub(super) struct Placement {
 #[derive(Default)]
 pub(crate) struct MainWindow {
     state: Mutex<(u64, Option<Placement>)>,
+    introduced: AtomicBool,
 }
 impl MainWindow {
+    pub(crate) fn introduced(&self) -> bool {
+        self.introduced.load(Ordering::Acquire)
+    }
+
     pub(crate) fn reopening(&self) {
         self.state.lock().unwrap_or_else(|e| e.into_inner()).0 += 1;
     }
@@ -79,13 +90,17 @@ fn unload(app: &tauri::AppHandle, ticket: u64) {
 }
 
 #[tauri::command]
-pub(crate) fn synapse_main_ready(window: WebviewWindow) -> Result<(), String> {
+pub(crate) fn synapse_main_ready(window: WebviewWindow) -> Result<bool, String> {
     if window.label() != "main" {
         return Err("主窗口尚未就绪".into());
     }
     window.show().map_err(|e| e.to_string())?;
     crate::activity::notify(window.app_handle(), "main");
-    window.set_focus().map_err(|e| e.to_string())
+    let _ = window.set_focus();
+    Ok(!window
+        .state::<MainWindow>()
+        .introduced
+        .swap(true, Ordering::AcqRel))
 }
 
 #[tauri::command]

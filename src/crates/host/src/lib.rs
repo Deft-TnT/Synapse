@@ -143,6 +143,7 @@ pub fn run_with_options(
                 synapse::client_launcher,
                 synapse::collaboration_receipts,
                 collaboration::collaboration_settings,
+                collaboration::collaboration_auto_open_session,
                 collaboration::collaboration_tasks,
                 collaboration::collaboration_events,
                 collaboration::collaboration_archive_completed,

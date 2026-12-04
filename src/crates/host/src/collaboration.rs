@@ -48,6 +48,22 @@ pub(crate) async fn collaboration_events(
     core::events(&root(mode.demo)?, since, cursor).map_err(|e| e.to_string())
 }
 #[tauri::command]
+pub(crate) async fn collaboration_auto_open_session(
+    window: WebviewWindow,
+    mode: tauri::State<'_, crate::AppState>,
+    enabled: Option<bool>,
+) -> Result<bool, String> {
+    if window.label() != "main" {
+        return Err("请在主窗口修改协作设置".into());
+    }
+    let dir = root(mode.demo)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        core::auto_open_session(&dir, enabled).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+#[tauri::command]
 pub(crate) async fn collaboration_settings(
     window: WebviewWindow,
     mode: tauri::State<'_, crate::AppState>,

@@ -204,6 +204,17 @@ if (process.argv.includes("--synapse-control")) {
         };
         break;
       }
+      case "synapse_open_session": {
+        const checked = control({
+          agent:p.agent, token:p.token, actor:p.actor, action:"status",
+          params:{task_id:p.task_id},
+        });
+        assert.equal(p.target, checked.result.task.executor.client);
+        assert.equal(p.id, checked.result.task.executor.sessionId);
+        event("auto-open " + p.id + " refused");
+        wire({id:req.id,error:{code:-32000,message:"fixture refused to open desktop"}});
+        return;
+      }
       case "synapse_start_deepseek": {
         assert.equal(target, "deepseek");
         assert.deepEqual(Object.keys(p).sort(), [

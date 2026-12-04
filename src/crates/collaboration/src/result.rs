@@ -26,6 +26,12 @@ pub(super) fn submit(
     t["submitted_snapshot"] = after;
     t["report"] = p["report"].clone();
     t["evidence"] = p["evidence"].clone();
+    if t["executor"]["client"] == "codex"
+        && t["receipt"].is_object()
+        && p["evidence"]["model"].is_string()
+    {
+        t["receipt"]["accepted_model"] = p["evidence"]["model"].clone();
+    }
     t["model_status"] = p["model_status"].clone();
     save(tx, t, "RESULT_RECEIVED")?;
     let changed_read = t["access"] == "read"

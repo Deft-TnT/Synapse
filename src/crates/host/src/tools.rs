@@ -13,6 +13,7 @@ use std::{
 use tauri::Manager;
 
 mod caller;
+mod synapse_open;
 mod synapse_start;
 use caller::with_caller;
 enum ChannelState {
@@ -182,18 +183,13 @@ fn handle(
             return Err("Invalid Synapse credentials".into());
         }
         if method == "synapse_open_session" {
-            let requested = params["id"].as_str().ok_or("Missing session")?;
-            if !published["sessions"].as_array().is_some_and(|s| {
-                s.iter()
-                    .any(|r| r["id"] == requested && r["source"] == params["target"])
-            }) {
-                return Err("Unknown target session".into());
-            }
-            return backend
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .runtime
-                .request("open_session", json!({"id":requested}));
+            return synapse_open::open(
+                &backend,
+                published,
+                &data.join("collaboration"),
+                &params,
+                app.state::<crate::AppState>().demo,
+            );
         }
         let plugin = app.state::<super::deepseek_plugin::DeepSeekPlugin>();
         let named = with_caller(

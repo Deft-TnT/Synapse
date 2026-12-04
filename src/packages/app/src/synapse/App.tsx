@@ -1,3 +1,4 @@
+import { LaunchIntro } from "./LaunchIntro";
 import { startupUpdate } from "./SoftwareUpdate";
 import { useEffect, useRef, useState } from "react";
 import { emit, listen } from "@tauri-apps/api/event";
@@ -168,6 +169,7 @@ export default function App() {
     <>
       <header
         className="titlebar"
+        inert={!!shell.intro}
         data-tauri-drag-region
         onDoubleClick={(e) => {
           if ((e.target as HTMLElement).closest("button, nav, select")) return;
@@ -219,6 +221,7 @@ export default function App() {
       </header>
       <main
         className="workspace"
+        inert={!!shell.intro}
         ref={shell.workspace}
         onScroll={shell.saveScroll}
       >
@@ -242,6 +245,7 @@ export default function App() {
         ) : (
           <Settings
             version={version}
+            replayIntro={shell.replayIntro}
             setIntervalMinutes={(value) =>
               void modify("set_setting", { key: "quotaRefreshMinutes", value })
             }
@@ -273,6 +277,13 @@ export default function App() {
         )}
       </main>
       {feedback}
+      {shell.intro && (
+        <LaunchIntro
+          key={shell.intro.key}
+          playing={shell.intro.playing}
+          onClose={shell.hideIntro}
+        />
+      )}
     </>
   );
 }

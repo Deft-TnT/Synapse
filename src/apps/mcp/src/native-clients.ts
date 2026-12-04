@@ -95,13 +95,18 @@ export async function codexStart(
       ...(sandbox ? { sandbox } : {}),
       ...(resume ? { threadId: resume } : {}),
       ...(projectId ? { projectId } : {}),
-      ...(choice.model ? { model: choice.model } : {}),
-      ...(choice.effort
+      ...(!resume && choice.model ? { model: choice.model } : {}),
+      ...(!resume && choice.effort
         ? { config: { model_reasoning_effort: choice.effort } }
         : {}),
     });
-    const actualFolder = data.cwd ?? data.thread.cwd;
-    if (!actualFolder || canonical(actualFolder) !== canonical(cwd))
+    const folders = [data.cwd, data.thread.cwd].filter(
+      (folder) => typeof folder === "string",
+    );
+    if (
+      !folders.length ||
+      folders.some((folder) => canonical(folder) !== canonical(cwd))
+    )
       throw Error(
         "Codex resolved a different working directory before first input",
       );
@@ -109,10 +114,11 @@ export async function codexStart(
       throw Error("Codex did not confirm the requested project assignment");
     if (
       (resume && data.thread.id !== resume) ||
-      (choice.model && data.model !== choice.model) ||
-      (choice.effort &&
-        data.reasoningEffort != null &&
-        data.reasoningEffort !== choice.effort)
+      (!resume &&
+        ((choice.model && data.model !== choice.model) ||
+          (choice.effort &&
+            data.reasoningEffort != null &&
+            data.reasoningEffort !== choice.effort)))
     )
       throw Error(
         "Codex resolved a different session, model or effort before first input",
@@ -127,7 +133,13 @@ export async function codexStart(
       ...(choice.model ? { model: choice.model } : {}),
       ...(choice.effort ? { effort: choice.effort } : {}),
     });
-    turnId = turn.turn.id;
+    turnId = turn.turn?.id;
+    if (!turnId || (turn.turn.threadId && turn.turn.threadId !== id))
+      throw Error("Codex did not confirm a turn in the requested thread");
+    // The thread response can still describe the preceding turn. Only the
+    // turn response or its rollout can identify an accepted resume model.
+    const acceptedModel =
+      turn.turn.model ?? turn.model ?? (resume ? undefined : data.model);
     release = trackTurn("codex", id, async () => {
       await s.call("turn/interrupt", { threadId: id, turnId });
     });
@@ -136,7 +148,9 @@ export async function codexStart(
       session_id: id,
       turn_id: turnId,
       rollout: data.thread.path,
-      accepted_model: data.model,
+      ...(typeof acceptedModel === "string"
+        ? { accepted_model: acceptedModel }
+        : {}),
       route: "app-server",
       ...(projectId ? { project_id: projectId } : {}),
     };

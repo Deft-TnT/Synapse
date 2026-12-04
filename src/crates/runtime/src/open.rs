@@ -42,6 +42,10 @@ pub fn open_cached_session(snapshot: &Value, id: &str, demo: bool) -> CachedOpen
     }
 }
 
+pub fn open_codex_thread(id: &str) -> Result<bool, String> {
+    crate::NativePlatform::new()?.open_codex_thread(id)
+}
+
 impl Runtime {
     pub(crate) fn open_session(&mut self, params: Value) -> Result<Value, String> {
         let id = params["id"]

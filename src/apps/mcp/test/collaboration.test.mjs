@@ -1,3 +1,4 @@
+import { handoffDefaults } from "../src/handoff-model.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
@@ -297,8 +298,8 @@ test("only a matching rollout session and executed turn verifies Codex; authoriz
   }
 });
 
-test("dispatch resumes the exact native Codex, Claude and DeepSeek sessions", async () => {
-  for (const target of ["codex", "claude", "deepseek"]) {
+test("dispatch resumes the exact native sessions for all four clients", async () => {
+  for (const target of ["codex", "claude", "deepseek", "antigravity"]) {
     const calls = [];
     const native = {
       codexStart: async (...args) => {
@@ -307,6 +308,7 @@ test("dispatch resumes the exact native Codex, Claude and DeepSeek sessions", as
       },
       cliStart: async (...args) => {
         calls.push(args[4]);
+        assert.deepEqual(args[3], { model: "previous", effort: "high" });
         return { session_id: args[4] };
       },
     };
@@ -332,4 +334,31 @@ test("dispatch resumes the exact native Codex, Claude and DeepSeek sessions", as
     assert.equal(receipt.session_id, "native-old");
     assert.deepEqual(calls, ["native-old"]);
   }
+});
+
+test("resume precedence applies current defaults and never carries an old effort to a different model", () => {
+  const previous = { model: "old", effort: "xhigh" };
+  const current = { model: "new", effort: "low" };
+  assert.deepEqual(handoffDefaults({}, current, previous), current);
+  assert.deepEqual(
+    handoffDefaults({ model: "default" }, current, previous),
+    current,
+  );
+  assert.deepEqual(
+    handoffDefaults({ model: "explicit", effort: "medium" }, current, previous),
+    { model: "explicit", effort: "medium" },
+  );
+  assert.deepEqual(handoffDefaults({ model: "new" }, {}, previous), {
+    model: "new",
+    effort: null,
+  });
+  assert.deepEqual(handoffDefaults({}, { model: "new" }, previous), {
+    model: "new",
+    effort: null,
+  });
+  assert.deepEqual(handoffDefaults({}, {}, previous), previous);
+  assert.deepEqual(
+    handoffDefaults({ effort: "low" }, {}, { model: null, effort: "high" }),
+    { model: null, effort: "low" },
+  );
 });

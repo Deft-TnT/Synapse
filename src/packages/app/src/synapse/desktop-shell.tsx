@@ -1,4 +1,10 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
+import {
+  useCallback,
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+} from "react";
 import { listen } from "@tauri-apps/api/event";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { brand } from "./Settings";
@@ -7,6 +13,13 @@ import { checkUpdate } from "./SoftwareUpdate";
 import type { Preferences } from "./state";
 
 const savedTab = "synapse.desktop.tab";
+const playedKey = "synapse.desktop.intro";
+function alreadyIntroduced() {
+  return (
+    (globalThis as typeof globalThis & { __synapseIntroPlayed?: boolean })
+      .__synapseIntroPlayed || sessionStorage.getItem(playedKey) === "yes"
+  );
+}
 const pages = ["monitor", "collaboration", "settings"];
 export function initialTab() {
   const tab = localStorage.getItem(savedTab);
@@ -24,15 +37,39 @@ export function useDesktopShell(
 ) {
   const workspace = useRef<HTMLElement>(null);
   const storageKey = "synapse.desktop.scroll." + tab;
+  const [intro, setIntro] = useState<{ key: number; playing: boolean } | null>(
+    () => (main && !alreadyIntroduced() ? { key: 0, playing: false } : null),
+  );
+  const hideIntro = useCallback(() => setIntro(null), []);
+  const replayIntro = useCallback(
+    () => setIntro({ key: Date.now(), playing: true }),
+    [],
+  );
   useLayoutEffect(() => {
-    if (main && isTauri()) {
-      // Allow the first DOM and styles to commit before revealing the HWND.
-      const frame = requestAnimationFrame(
-        () => void invoke("synapse_main_ready"),
-      );
-      return () => cancelAnimationFrame(frame);
-    }
-  }, [main]);
+    if (!main) return;
+    let disposed = false;
+    let visibleFrame = 0;
+    const firstFrame = requestAnimationFrame(() => {
+      const shown = isTauri()
+        ? invoke<boolean>("synapse_main_ready")
+        : Promise.resolve(true);
+      void shown
+        .then((cold) => {
+          if (disposed) return;
+          visibleFrame = requestAnimationFrame(() => {
+            if (!cold || alreadyIntroduced()) return hideIntro();
+            sessionStorage.setItem(playedKey, "yes");
+            setIntro({ key: 0, playing: true });
+          });
+        })
+        .catch(hideIntro);
+    });
+    return () => {
+      disposed = true;
+      cancelAnimationFrame(firstFrame);
+      cancelAnimationFrame(visibleFrame);
+    };
+  }, [main, hideIntro]);
   useLayoutEffect(() => {
     if (main && workspace.current)
       workspace.current.scrollTop = Number(
@@ -85,6 +122,9 @@ export function useDesktopShell(
   }, [main, setTab]);
   return {
     workspace,
+    intro,
+    hideIntro,
+    replayIntro,
     saveScroll: () =>
       localStorage.setItem(
         storageKey,
