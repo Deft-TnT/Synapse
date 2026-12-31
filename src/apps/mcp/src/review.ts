@@ -1,4 +1,5 @@
 import { codexStart, cliStart, type Data } from "./native-clients.ts";
+import { deliveryFault } from "./delivery-errors.ts";
 export async function review(
   name: string,
   p: Data,
@@ -98,8 +99,7 @@ export async function sendRevision(
   } catch (e) {
     return ctl("fault", {
       task_id: t.task_id,
-      state: "DELIVERY_UNCERTAIN",
-      error: String(e),
+      ...deliveryFault(e),
     });
   }
 }

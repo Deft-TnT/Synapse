@@ -1,0 +1,142 @@
+.relay {
+  width: min(496px, calc(100vw - 44px));
+  max-height: calc(100vh - 54px);
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: 0 18px 75px var(--shadow);
+  padding: 20px 22px;
+}
+.relay[open] {
+  animation: synapse-enter 160ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.relay::backdrop {
+  background: color-mix(in srgb, var(--shadow) 65%, var(--canvas) 35%);
+  backdrop-filter: blur(4px);
+}
+.relay header,
+.route,
+.relay footer,
+.relay-path,
+.relay-presets,
+.relay-model {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.relay header,
+.relay-model,
+.relay footer {
+  justify-content: space-between;
+}
+.relay h2 {
+  font-size: 18px;
+  letter-spacing: -0.01em;
+}
+.route {
+  margin: 12px 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.route .agent-icon {
+  width: 22px;
+  height: 22px;
+}
+.route svg {
+  color: var(--muted);
+  margin: 0 4px;
+}
+.route span {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ready-ink);
+}
+.relay-path {
+  font-family: "Cascadia Mono", Consolas, "Microsoft YaHei UI", monospace;
+  font-size: 12px;
+  color: var(--secondary);
+  overflow-wrap: anywhere;
+  margin-bottom: 17px;
+}
+.relay-path svg {
+  flex: none;
+}
+.relay label {
+  font-size: 13px;
+  font-weight: 560;
+}
+.relay textarea {
+  width: 100%;
+  margin: 6px 0;
+  resize: vertical;
+  min-height: 96px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--subtle);
+  color: var(--text);
+  font: inherit;
+  line-height: 1.6;
+  padding: 10px 12px;
+}
+.relay textarea:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--brand) 50%, transparent);
+}
+.relay-presets button,
+.relay-model button,
+.relay-model select {
+  font-size: 12px;
+  padding: 4px 9px;
+  max-width: 100%;
+}
+.relay-model {
+  margin: 14px 0;
+}
+.relay [role="alert"],
+.relay [role="status"] {
+  color: var(--attention-ink);
+  font-size: 12px;
+}
+.relay .relay-guide {
+  display: block;
+  margin-top: 12px;
+  line-height: 1.7;
+}
+.relay footer {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.relay button.primary {
+  background: var(--warm-ink);
+  color: var(--panel);
+  border: 0;
+  padding: 7px 14px;
+  font-weight: 600;
+}
+.relay button.primary:hover {
+  filter: brightness(1.08);
+}
+.relay details {
+  margin: 6px 0;
+}
+.relay summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--secondary);
+}
+.relay pre {
+  font-size: 12px;
+  border-radius: 8px;
+  padding: 10px;
+  background: var(--inset);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: text;
+}
+@media (prefers-reduced-motion: reduce) {
+  .relay[open] {
+    animation: none;
+  }
+}

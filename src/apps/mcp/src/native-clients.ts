@@ -1,5 +1,5 @@
 import { trackTurn } from "./active-turns.ts";
-import { codexServer } from "./codex-server.ts";
+import { codexServer, openCodexThread } from "./codex-server.ts";
 import { canonical, directory } from "./binding.ts";
 import { isSynapseRegistration } from "./codex-approvals.ts";
 import { projectFor, nameThread } from "./codex-projects.ts";
@@ -35,9 +35,24 @@ export async function codexCatalog(cwd: string) {
         cfg.model_reasoning_effort ?? def?.defaultReasoningEffort ?? null,
     };
   } finally {
-    s.close();
+    await s.close();
   }
 }
+// Match the desktop's MXC preference for a new Windows app-server session.
+// This is a per-thread hint. Codex still enforces its sandbox, approvals and
+// managed policy, and an explicit client preference wins.
+export function threadConfig(
+  cfg: Data | null,
+  effort?: string,
+  windows = process.platform === "win32",
+) {
+  const config: Data = {};
+  if (effort) config.model_reasoning_effort = effort;
+  if (windows && cfg?.config && cfg.config.features?.prefer_mxc == null)
+    config.features = { prefer_mxc: true };
+  return Object.keys(config).length ? { config } : {};
+}
+
 export async function codexStart(
   cwd: string,
   text: string,
@@ -65,7 +80,7 @@ export async function codexStart(
       );
     else notify("PAUSED", "Codex 本轮已结束，等待结构化回传。");
     release?.();
-    s.close();
+    void s.close(threadId);
   };
   const inThread = (p: Data | undefined) =>
     !!threadId &&
@@ -90,15 +105,13 @@ export async function codexStart(
       process.env.SYNAPSE_LAUNCHER,
     );
     const projectId = resume ? undefined : await projectFor(s.call, cwd);
-    const data = await s.call(resume ? "thread/resume" : "thread/start", {
+    const data = await openCodexThread(s.call, resume, {
       cwd,
       ...(sandbox ? { sandbox } : {}),
       ...(resume ? { threadId: resume } : {}),
       ...(projectId ? { projectId } : {}),
       ...(!resume && choice.model ? { model: choice.model } : {}),
-      ...(!resume && choice.effort
-        ? { config: { model_reasoning_effort: choice.effort } }
-        : {}),
+      ...threadConfig(cfg, resume ? undefined : choice.effort),
     });
     const folders = [data.cwd, data.thread.cwd].filter(
       (folder) => typeof folder === "string",
@@ -155,7 +168,7 @@ export async function codexStart(
       ...(projectId ? { project_id: projectId } : {}),
     };
   } catch (e) {
-    s.close();
+    await s.close(threadId);
     throw e;
   }
 }
@@ -187,7 +200,7 @@ export async function codexEvidence(receipt: Data, project: string) {
       path = (await s.call("thread/read", { threadId: receipt.session_id }))
         .thread.path;
     } finally {
-      s.close();
+      await s.close();
     }
   }
   if (!path) return {};

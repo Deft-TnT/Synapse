@@ -15,6 +15,24 @@ import {
 import { engine, guarded } from "./reply.ts";
 import { localWrite, readOnly } from "./schemas.ts";
 
+if (process.argv[2] === "--synapse-usage") {
+  const { command } = await import("./client-process.ts");
+  const { agyUsage, agyNotice } = await import("./agy.ts");
+  try {
+    console.log(
+      JSON.stringify(
+        agyUsage(await command("antigravity", ["usage", "--json"])),
+      ),
+    );
+  } catch (e) {
+    console.log(
+      JSON.stringify({
+        notice: agyNotice(e).replace("agy models", "agy usage --json"),
+      }),
+    );
+  }
+  process.exit(0);
+}
 if (process.argv[2] === "--synapse-catalog") {
   try {
     const { catalog } = await import("./task-bridge.ts");

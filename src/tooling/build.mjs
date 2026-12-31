@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
 import { constants } from "node:os";
-import { dirname, resolve } from "node:path";
+import { dirname, resolve, win32 } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -82,6 +82,15 @@ export function buildPlan(options, env = process.env, host = process.platform) {
     args = ["--filter", "@agent-hud/desktop", "exec", "tauri", "build"];
     if (!options.bundle) args.push("--no-bundle");
     if (options.debug) args.push("--debug");
+    // In a Windows pnpm lifecycle invoke its actual JS entry point. This
+    // avoids spawning a command interpreter to join the argument array.
+    const entry = env.npm_execpath;
+    if (host === "win32" && entry && win32.isAbsolute(entry)) {
+      if (/^pnpm\.[cm]?js$/i.test(win32.basename(entry))) {
+        command = process.execPath;
+        args.unshift(entry);
+      } else if (/^pnpm\.exe$/i.test(win32.basename(entry))) command = entry;
+    }
   }
   return {
     platform: options.platform,

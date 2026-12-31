@@ -1,4 +1,5 @@
 import { claudeEvidence } from "./claude-evidence.ts";
+import { agyEvidence, agyModels, agyNotice } from "./agy.ts";
 import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -94,26 +95,19 @@ export async function catalog(
     try {
       list = await io.command(target, ["models"], cwd);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT")
-        return {
-          models: [],
-          unavailable: true,
-          notice:
-            "未检测到 Antigravity CLI（agy）。桌面版暂不支持外部枚举模型；默认交接沿用客户端当前模型。自动新建需要 agy 或已授权的 ConversationService。",
-        };
-      throw Error(
-        "无法读取 agy 模型目录，请确认 agy 已登录并可运行 agy models。",
-      );
+      return { models: [], unavailable: true, notice: agyNotice(error) };
     }
+    const models = agyModels(list);
+    if (!models.length)
+      return {
+        models,
+        unavailable: true,
+        notice: "agy 未返回可用模型，请检查登录状态和订阅权限。",
+      };
     return {
       route: "cli",
-      models: list
-        .split(/\r?\n/)
-        .map((s) => s.trim().split(/\s+/)[0])
-        .filter((s) => s && /^[a-z0-9][\w./:-]*$/.test(s))
-        .map((id) => ({ id })),
-      raw: list,
-      cliEfforts: ["low", "medium", "high", "max"],
+      models,
+      cliEfforts: ["low", "medium", "high", "xhigh", "max"],
       source: "agy models; effort is validated by CLI",
     };
   }
@@ -161,7 +155,13 @@ export const shrink = (t: Data) => {
   const { baseline_snapshot: _, submitted_snapshot: __, ...rest } = t;
   return rest;
 };
-export async function evidence(t: Data, row: Data | undefined) {
+export async function evidence(
+  t: Data,
+  row: Data | undefined,
+  callerSession?: string,
+) {
+  if (t.executor.client === "antigravity" && t.receipt?.route === "cli")
+    return agyEvidence(t, callerSession);
   if (t.executor.client === "claude")
     return claudeEvidence(t).catch(() => ({}));
   if (t.executor.client === "codex" && t.receipt)

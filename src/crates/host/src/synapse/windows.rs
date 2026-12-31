@@ -45,3 +45,72 @@ pub(crate) fn hide_console(cmd: &mut std::process::Command) {
     use std::os::windows::process::CommandExt;
     cmd.creation_flags(0x08000000);
 }
+
+// agy uses HTTPS_PROXY, while applications launched from Explorer often
+// only see the current user's system proxy. Never export credentials or
+// forward a proxy to other clients. Respect explicit environment settings.
+pub(crate) fn agy_proxy(cmd: &mut std::process::Command) {
+    cmd.env_remove("SYNAPSE_AGY_PROXY");
+    let Ok(settings) = windows_registry::CURRENT_USER
+        .open(r"Software\Microsoft\Windows\CurrentVersion\Internet Settings")
+    else {
+        return;
+    };
+    if settings.get_u32("ProxyEnable") != Ok(1)
+        || settings
+            .get_string("AutoConfigURL")
+            .is_ok_and(|s| !s.is_empty())
+    {
+        return;
+    }
+    if let Ok(value) = settings.get_string("ProxyServer") {
+        if let Some(url) = loopback_proxy(&value) {
+            cmd.env("SYNAPSE_AGY_PROXY", url);
+        }
+    }
+}
+
+fn loopback_proxy(raw: &str) -> Option<String> {
+    let address = if raw.contains('=') {
+        raw.split(';').find_map(|pair| {
+            let (scheme, value) = pair.trim().split_once('=')?;
+            scheme.eq_ignore_ascii_case("https").then_some(value)
+        })?
+    } else {
+        raw
+    };
+    let addr = address
+        .trim()
+        .strip_prefix("http://")
+        .unwrap_or(address.trim());
+    let (server, port) = addr.rsplit_once(':')?;
+    let port = port.parse::<u16>().ok()?;
+    (port != 0 && matches!(server, "localhost" | "127.0.0.1" | "[::1]"))
+        .then(|| format!("http://{server}:{port}"))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn proxy_is_only_the_configured_local_https_endpoint() {
+        use super::loopback_proxy;
+        assert_eq!(
+            loopback_proxy("127.0.0.1:7890").as_deref(),
+            Some("http://127.0.0.1:7890")
+        );
+        assert_eq!(
+            loopback_proxy("http=example.test:80;https=localhost:9999").as_deref(),
+            Some("http://localhost:9999")
+        );
+        for raw in [
+            "http=localhost:8000",
+            "user:pwd@localhost:1234",
+            "proxy.test:8000",
+            "127.0.0.1:0",
+            "localhost:55/path",
+            "localhost:65536",
+        ] {
+            assert!(loopback_proxy(raw).is_none());
+        }
+    }
+}

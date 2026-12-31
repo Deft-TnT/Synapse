@@ -1,6 +1,7 @@
 import { Check, Copy } from "lucide-react";
 import { useState } from "react";
 import { unknown } from "./state";
+import { reportJson, taskElapsed, taskResult } from "./task-result";
 
 const states: Record<string, [string, string, number]> = {
   PLANNING: ["规划中", "neutral", 0],
@@ -72,13 +73,20 @@ export function TaskStages({
     </ol>
   );
 }
-export function CopyValue({ label, value }: { label: string; value: string }) {
+export function CopyValue({
+  label,
+  value,
+}: {
+  label: string;
+  value: string | (() => string);
+}) {
   const [feedback, setFeedback] = useState("");
   return (
     <button
+      onBlur={() => setFeedback("")}
       onClick={() =>
         void navigator.clipboard
-          .writeText(value)
+          .writeText(typeof value === "function" ? value() : value)
           .then(() => setFeedback("已复制"))
           .catch(() => setFeedback("复制失败"))
       }
@@ -91,6 +99,8 @@ export function CopyValue({ label, value }: { label: string; value: string }) {
 
 type Model = { model?: string; effort?: string };
 export type TaskData = {
+  started_at?: number | null;
+  finished_at?: number | null;
   model_status: string;
   model_request: Model | null;
   evidence?: Model;
@@ -99,6 +109,44 @@ export type TaskData = {
   review?: boolean;
   scoped_diff?: { files: unknown[]; patch?: string };
 };
+
+function Outcome({ task }: { task: TaskData }) {
+  const { work, tests, audit, flags } = taskResult(task.report, task.audit);
+  if (!work && !tests && !audit && !flags.length) return null;
+  const elapsed = taskElapsed(task.started_at, task.finished_at);
+  return (
+    <section className="task-outcome" aria-label="执行端回传">
+      <header>
+        <strong>执行端回传</strong>
+        {elapsed && <span>耗时 {elapsed}</span>}
+        {tests && <span>{tests}</span>}
+        {audit && (
+          <span className={audit === "审计未通过" ? "audit-failed" : undefined}>
+            {audit}
+          </span>
+        )}
+        {work && <CopyValue label="复制结论" value={work} />}
+      </header>
+      {work && <p>{work}</p>}
+      {flags.length > 0 && (
+        <details>
+          <summary>
+            需留意 {flags.length} 项 · {flags[0].label}
+          </summary>
+          <ul>
+            {flags.map(({ label, detail }, i) => (
+              <li key={i}>
+                <b>{label}</b>
+                {detail}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </section>
+  );
+}
+
 export function TaskDetails({
   task,
   id,
@@ -108,6 +156,8 @@ export function TaskDetails({
   id: string;
   state: string;
 }) {
+  const [showRecord, setRecord] = useState(false);
+  const [showDiff, setDiff] = useState(false);
   return (
     <>
       <TaskStages
@@ -115,16 +165,17 @@ export function TaskDetails({
         review={task.review}
         hasDiff={!!task.scoped_diff}
       />
+      <Outcome task={task} />
       <div className="task-actions">
         <CopyValue label="复制 Task ID" value={id} />
         {task.report != null && (
-          <CopyValue
-            label="复制报告"
-            value={JSON.stringify(task.report, null, 2)}
-          />
+          <CopyValue label="复制报告" value={() => reportJson(task.report)} />
         )}
       </div>
-      <details>
+      <details
+        className="task-evidence"
+        onToggle={(e) => setRecord(e.currentTarget.open)}
+      >
         <summary>模型验证与审计记录</summary>
         <p>{modelLabels[task.model_status] ?? unknown}</p>
         <p>
@@ -135,20 +186,27 @@ export function TaskDetails({
           实际模型 {task.evidence?.model ?? unknown} · 推理等级{" "}
           {task.evidence?.effort ?? unknown}
         </p>
-        {task.report != null && (
-          <pre>{JSON.stringify(task.report, null, 2)}</pre>
+        {showRecord && task.report != null && (
+          <pre>{reportJson(task.report)}</pre>
         )}
-        {task.audit != null && <pre>{JSON.stringify(task.audit, null, 2)}</pre>}
+        {showRecord && task.audit != null && (
+          <pre>{reportJson(task.audit)}</pre>
+        )}
       </details>
       {task.scoped_diff && (
-        <details className="task-diff">
+        <details
+          className="task-diff"
+          onToggle={(e) => setDiff(e.currentTarget.open)}
+        >
           <summary>专属 Diff · {task.scoped_diff.files.length} 个文件</summary>
-          <pre>
-            {task.scoped_diff.patch ||
-              (task.scoped_diff.files.length
-                ? JSON.stringify(task.scoped_diff.files, null, 2)
-                : "本轮无工作区改动")}
-          </pre>
+          {showDiff && (
+            <pre>
+              {task.scoped_diff.patch ||
+                (task.scoped_diff.files.length
+                  ? JSON.stringify(task.scoped_diff.files, null, 2)
+                  : "本轮无工作区改动")}
+            </pre>
+          )}
         </details>
       )}
     </>

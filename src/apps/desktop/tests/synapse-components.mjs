@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
+import { verifyInbox, verifyDesktop } from "./synapse-desk.mjs";
 
 const root = fileURLToPath(new URL("../dist/", import.meta.url));
 const registry = [
@@ -138,6 +139,7 @@ try {
   assert.equal(await main.locator(".task").count(), 2);
   await main.getByText("5 小时额度", { exact: true }).waitFor();
   await main.getByText("每周额度", { exact: true }).waitFor();
+  await verifyInbox(main);
   assert.equal(
     await main
       .locator(".workspace")
@@ -351,6 +353,7 @@ try {
   await autoOpen.waitFor();
   assert.equal(await autoOpen.isChecked(), false);
   await native.close();
+  await verifyDesktop(browser, url, snapshot);
   console.log(
     "PASS · visible launch timing, Escape and click dismissal, About replay, reduced motion and persisted automatic session toggle",
   );

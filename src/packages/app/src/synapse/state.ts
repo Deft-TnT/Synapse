@@ -98,7 +98,7 @@ export const taskKey = (s: Session) =>
       s.turnCount ||
       "session",
   ]);
-export function tasks(snapshot: Snapshot | null, id: string) {
+export function turns(snapshot: Snapshot | null, id: string) {
   const rows = new Map<string, Session>();
   for (const row of snapshot?.sessions ?? []) {
     if (row.source !== id) continue;
@@ -111,21 +111,27 @@ export function tasks(snapshot: Snapshot | null, id: string) {
     )
       rows.set(k, row);
   }
-  return [...rows.values()]
-    .filter(
-      (s) =>
-        (s.state === "running" || s.state === "waiting") &&
-        !s.liveFacts?.outcome,
-    )
-    .sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""));
+  return [...rows.values()].sort((a, b) =>
+    (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""),
+  );
+}
+export const needsInput = (r: Session) =>
+  !r.liveFacts?.outcome &&
+  (r.state === "waiting" || !!r.liveFacts?.requests?.length);
+export const isLive = (r: Session) =>
+  !r.liveFacts?.outcome && (r.state === "running" || needsInput(r));
+export function tasks(snapshot: Snapshot | null, id: string) {
+  return turns(snapshot, id)
+    .filter(isLive)
+    .sort((a, b) => Number(needsInput(b)) - Number(needsInput(a)));
 }
 export function status(s: Snapshot | null, id: string) {
   const p = s?.providers.find((p) => p.id === id),
     rows = tasks(s, id);
   if (!p) return ["unknown", unknown];
   if (!p.enabled) return ["off", "后台已停用"];
-  if (rows.some((r) => r.state === "running")) return ["running", "执行中"];
-  if (rows.length) return ["waiting", "等待处理"];
+  if (rows.some(needsInput)) return ["waiting", "等待处理"];
+  if (rows.length) return ["running", "执行中"];
   if (!p.detected) return ["off", "未检测到"];
   const latest = s?.sessions
     .filter((r) => r.source === id)

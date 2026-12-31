@@ -1,5 +1,6 @@
 import { bare, sessionProject } from "./binding.ts";
-import { dispatch as dispatchTask, DeliveryRefused } from "./dispatch.ts";
+import { deliveryFault } from "./delivery-errors.ts";
+import { dispatch as dispatchTask } from "./dispatch.ts";
 import { control, host } from "./task-bridge.ts";
 import { engine } from "./reply.ts";
 import { launchedBy } from "./host-tools.ts";
@@ -80,11 +81,8 @@ export async function deliver(t: Data, actor: Data) {
         .catch(() => {});
     if (pending) notify(pending.state, pending.msg);
   } catch (e) {
-    await fault(
-      id,
-      e instanceof DeliveryRefused ? "FAILED" : "DELIVERY_UNCERTAIN",
-      String(e),
-    ).catch(() => {});
+    const { state, error } = deliveryFault(e);
+    await fault(id, state, error).catch(() => {});
   }
 }
 const watching = new Map<string, ReturnType<typeof setTimeout>>();

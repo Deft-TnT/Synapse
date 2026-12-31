@@ -2,11 +2,8 @@ import { useEffect, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { agents } from "./state";
 
-type Defaults = {
-  model: string | null;
-  effort: string | null;
-  repair_limit: number;
-};
+import { ModelPicker, type Defaults } from "./ModelPicker";
+import type { Catalog } from "./relay";
 type Status = {
   configured: boolean;
   skill: boolean;
@@ -20,17 +17,7 @@ function Client({ agent }: { agent: (typeof agents)[number] }) {
     effort: null,
     repair_limit: 0,
   });
-  const [catalog, showCatalog] = useState<{
-    models: { id: string; efforts?: string[] }[];
-    default?: string;
-    cliEfforts?: string[];
-    notice?: string;
-  }>();
-  const efforts =
-    catalog?.models.find((m) => m.id === (defaults.model || catalog.default))
-      ?.efforts ??
-    catalog?.cliEfforts ??
-    [];
+  const [catalog, showCatalog] = useState<Catalog>();
   const [installation, status] = useState<Status>(),
     [message, notify] = useState(""),
     [busy, working] = useState(false);
@@ -68,7 +55,10 @@ function Client({ agent }: { agent: (typeof agents)[number] }) {
           { agent: agent.id, action },
         );
         showCatalog(result);
-        notify(result.notice || "已读取客户端模型目录");
+        notify(
+          result.notice ||
+            "已读取 " + result.models.length + " 个模型，请选择后保存。",
+        );
         return;
       }
       if (["edit", "write", "reset"].includes(action)) {
@@ -107,43 +97,21 @@ function Client({ agent }: { agent: (typeof agents)[number] }) {
       <button disabled={busy} onClick={() => act("catalog")}>
         查询模型和推理等级
       </button>
-      <datalist id={agent.id + "-models"}>
-        {catalog?.models.map((m) => (
-          <option key={m.id} value={m.id} />
-        ))}
-      </datalist>
-      <datalist id={agent.id + "-efforts"}>
-        {efforts.map((e) => (
-          <option key={e} value={e} />
-        ))}
-      </datalist>
-      <div className="setting-row">
-        <label>
-          默认交接模型{" "}
-          <input
-            list={agent.id + "-models"}
-            aria-label={agent.name + " 默认模型"}
-            placeholder="使用客户端默认值"
-            value={defaults.model ?? ""}
-            onChange={(e) =>
-              set({ ...defaults, model: e.target.value.trim() || null })
-            }
-          />
-        </label>
-        <label>
-          推理等级{" "}
-          <input
-            list={agent.id + "-efforts"}
-            disabled={!!catalog && !efforts.length && !defaults.effort}
-            aria-label={agent.name + " 推理等级"}
-            placeholder="使用客户端默认值"
-            value={defaults.effort ?? ""}
-            onChange={(e) =>
-              set({ ...defaults, effort: e.target.value.trim() || null })
-            }
-          />
-        </label>
-      </div>
+      <ModelPicker
+        name={agent.name}
+        catalog={catalog}
+        defaults={defaults}
+        set={set}
+        busy={busy}
+      />
+      {agent.id === "antigravity" && (
+        <p className="hint">
+          后台任务停在「等待授权」时，先核对反重力中的 Synapse 服务来源。
+          若信任该服务，可在 MCP 工具权限中单独允许{" "}
+          <code>synapse/submit_result</code>。 CLI 规则为{" "}
+          <code>mcp(synapse/submit_result)</code>。请勿放行所有工具。
+        </p>
+      )}
       <div className="setting-row">
         <label>
           授权自动修复上限{" "}

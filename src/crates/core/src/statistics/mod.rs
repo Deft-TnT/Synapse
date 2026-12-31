@@ -210,7 +210,11 @@ fn spending(query: &Query, data: &Data) -> HashMap<String, (Option<f64>, Option<
     }
     let mut result = HashMap::<String, (Option<f64>, Option<i128>)>::new();
     for (source, (all, read)) in prices {
-        result.entry(source).or_default().0 = (all > 0).then(|| read as f64 / all as f64);
+        result.entry(source).or_default().0 = if all > 0 {
+            Some(read as f64 / all as f64)
+        } else {
+            None
+        };
     }
     for (at, source, model, sent, written) in &data.recached {
         if !query.keeps(source, model) || !overlaps(*at, query.from, query.to) {

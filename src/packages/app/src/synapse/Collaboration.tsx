@@ -1,51 +1,44 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { GitPullRequest, ArrowRight, RefreshCw } from "lucide-react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import type { Snapshot } from "@agent-hud/protocol";
 import { agents, project, unknown } from "./state";
 import type { Open } from "./Monitor";
-import {
-  TaskDetails,
-  TaskStatus,
-  taskLabel,
-  type TaskData,
-} from "./task-details";
+import { isPair, localFolder, pair, type Relay } from "./relay";
+import { RelaySheet } from "./RelaySheet";
+import { summary } from "./privacy";
+import { loadReceipts, nextStep, type Receipt, type Party } from "./task-feed";
+import { TaskDetails, TaskStatus, taskLabel } from "./task-details";
 
-type Party = { client: string; sessionId: string; title?: string };
-type Receipt = {
-  id: string;
-  chain: string;
-  from: Party;
-  to: Party;
-  state: string;
-  at: number;
-  pass: number;
-  reason?: string;
-  project?: string;
-  task?: TaskData;
-};
-type Task = NonNullable<Receipt["task"]> & {
-  task_id: string;
-  parent_task_id?: string;
-  continued_from_task_id?: string;
-  origin: Party;
-  executor: Party;
-  updated_at: number;
-  round: number;
-  state: string;
-  project: string;
-  title: string;
-  error?: string;
-};
+function ReceiptGroup({
+  heading,
+  children,
+}: {
+  heading: ReactNode;
+  children: () => ReactNode;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <article className="receipt">
+      <details onToggle={(e) => setExpanded(e.currentTarget.open)}>
+        <summary>{heading}</summary>
+        {expanded && children()}
+      </details>
+    </article>
+  );
+}
 export function Collaboration({
   s,
   open,
   active = true,
+  sequence = 0,
 }: {
   s: Snapshot | null;
   open: Open;
   active?: boolean;
+  sequence?: number;
 }) {
+  const [relay, send] = useState<Relay>();
   const [rows, setRows] = useState<Receipt[]>([]),
     [error, setError] = useState(""),
     [revision, refresh] = useState(0),
@@ -57,48 +50,22 @@ export function Collaboration({
   useEffect(() => {
     if (!active) return;
     let live = true;
-    let pending = false;
     const load = async () => {
-      if (pending) return;
-      pending = true;
       try {
-        const data = isTauri()
-          ? await Promise.all([
-              invoke<Receipt[]>("collaboration_receipts"),
-              invoke<Task[]>("collaboration_tasks"),
-            ]).then(([old, tasks]) => [
-              ...tasks.map((t) => ({
-                id: t.task_id,
-                chain: t.parent_task_id || t.task_id,
-                from: t.origin,
-                to: { ...t.executor, title: t.title },
-                at: t.updated_at,
-                pass: t.round + 1,
-                state: t.state,
-                project: t.project,
-                reason: t.error,
-                task: t,
-              })),
-              ...old,
-            ])
-          : [];
+        const data = await loadReceipts();
         if (live) {
           setRows(data);
           setError(isTauri() ? "" : "本机协作记录暂不可用");
         }
       } catch (e) {
         if (live) setError(String(e));
-      } finally {
-        pending = false;
       }
     };
     void load();
-    const timer = setInterval(load, 1200);
     return () => {
       live = false;
-      clearInterval(timer);
     };
-  }, [revision, active]);
+  }, [revision, active, sequence]);
   const archive = async () => {
     setClearing(true);
     try {
@@ -128,10 +95,23 @@ export function Collaboration({
         [r.from.client, r.to.client].some(
           (id) => id === agent || id.startsWith(agent + "-"),
         )) &&
-      (!stage || r.state === stage) &&
+      (!stage ||
+        r.state === stage ||
+        (stage === "attention" && !!nextStep(r.state))) &&
       (!path || repo(r) === path),
   );
   const groups = new Map<string, Receipt[]>();
+  const pending = rows.filter((r) => nextStep(r.state)).length;
+  // A native session cannot jump back in time. Keep the continuation
+  // action on the latest known link, even when a filter hides that link.
+  const continued = new Set(
+    rows.flatMap((r) =>
+      r.task?.continued_from_task_id &&
+      !(r.state === "FAILED" && !r.to.sessionId)
+        ? [r.task.continued_from_task_id]
+        : [],
+    ),
+  );
   for (const row of filtered) {
     const id = row.chain || row.id;
     const group = groups.get(id) ?? [];
@@ -179,6 +159,7 @@ export function Collaboration({
           onChange={(e) => filterStage(e.target.value)}
         >
           <option value="">所有状态</option>
+          <option value="attention">需要处理 · {pending}</option>
           {[...new Set(rows.map((r) => r.state))].map((v) => (
             <option key={v} value={v}>
               {taskLabel(v)}
@@ -195,6 +176,17 @@ export function Collaboration({
             <option key={v}>{v}</option>
           ))}
         </select>
+        {(pending > 0 || stage === "attention") && (
+          <button
+            className="pending-tasks"
+            aria-pressed={stage === "attention"}
+            onClick={() =>
+              filterStage(stage === "attention" ? "" : "attention")
+            }
+          >
+            {stage === "attention" ? "显示所有状态" : "待处理 " + pending}
+          </button>
+        )}
       </div>
       {(error || feedback) && <p role="status">{error || feedback}</p>}
       {!groups.size ? (
@@ -205,59 +197,103 @@ export function Collaboration({
         </div>
       ) : (
         [...groups].map(([id, items]) => (
-          <article className="receipt" key={id}>
-            <details>
-              <summary>
-                <strong>{items[0].to.title || name(items[0].to.client)}</strong>{" "}
+          <ReceiptGroup
+            key={id}
+            heading={
+              <>
+                <strong>
+                  {summary(items[0].to.title) || name(items[0].to.client)}
+                </strong>{" "}
+                {items.length > 1 && <small> · {items.length} 次交接</small>}
                 <TaskStatus state={items[0].state} />
-              </summary>
-              <p className="mono">
-                {id} · {repo(items[0])}
-              </p>
-              {items
-                .slice()
-                .sort((a, b) => a.at - b.at)
-                .map((r) => (
-                  <div className="receipt-line" key={r.id}>
-                    <small>
-                      {new Date(r.at).toLocaleString("zh-CN")} · 第 {r.pass}{" "}
-                      次交接 · {taskLabel(r.state)}
-                    </small>
-                    <div>
-                      <button
-                        disabled={!r.from.sessionId}
-                        onClick={() => open(r.from.client, r.from.sessionId)}
-                      >
-                        {name(r.from.client)}
-                      </button>
-                      <ArrowRight size={14} />
-                      <button
-                        disabled={!r.to.sessionId}
-                        onClick={() => open(r.to.client, r.to.sessionId)}
-                      >
-                        {name(r.to.client)}
-                      </button>
+              </>
+            }
+          >
+            {() => (
+              <>
+                <p className="mono">
+                  {id} · {summary(repo(items[0]))}
+                </p>
+                {items
+                  .slice()
+                  .sort((a, b) => a.at - b.at)
+                  .map((r, index) => (
+                    <div className="receipt-line" key={r.id}>
+                      <small>
+                        {new Date(r.at).toLocaleString("zh-CN")} ·{" "}
+                        {items.length > 1 ? "交接 " + (index + 1) + " · " : ""}
+                        {r.pass > 1 ? "修订 " + (r.pass - 1) + " 轮 · " : ""}
+                        {taskLabel(r.state)}
+                      </small>
+                      <div>
+                        <button
+                          disabled={!r.from.sessionId}
+                          onClick={() => open(r.from.client, r.from.sessionId)}
+                        >
+                          {name(r.from.client)}
+                        </button>
+                        <ArrowRight size={14} />
+                        <button
+                          disabled={!r.to.sessionId}
+                          onClick={() => open(r.to.client, r.to.sessionId)}
+                        >
+                          {name(r.to.client)}
+                        </button>
+                        {r.task &&
+                          !continued.has(r.id) &&
+                          r.state === "COMPLETED" &&
+                          r.to.sessionId &&
+                          isPair(r.from.client) &&
+                          pair(r.from.client) === r.to.client &&
+                          localFolder(r.project) && (
+                            <button
+                              onClick={() => {
+                                if (isPair(r.from.client) && r.project)
+                                  send({
+                                    source: r.from.client,
+                                    session: r.from.sessionId,
+                                    path: r.project,
+                                    previous: r.id,
+                                  });
+                              }}
+                            >
+                              接着上轮
+                            </button>
+                          )}
+                      </div>
+                      {items.length > 1 && <p>{summary(r.to.title)}</p>}
+                      {r.reason && <p>{summary(r.reason)}</p>}
+                      {nextStep(r.state) && (
+                        <p className="next-step">{nextStep(r.state)}</p>
+                      )}
+                      {r.task && (
+                        <TaskDetails task={r.task} id={r.id} state={r.state} />
+                      )}
                     </div>
-                    {r.reason && <p>{r.reason}</p>}
-                    {r.task && (
-                      <TaskDetails task={r.task} id={r.id} state={r.state} />
-                    )}
-                  </div>
-                ))}
-              <p>
-                执行模型{" "}
-                {items[0].task
-                  ? (items[0].task.evidence?.model ?? unknown)
-                  : session(items[0].to)?.modelName ||
-                    session(items[0].to)?.model ||
-                    unknown}{" "}
-                {!items[0].task && (
-                  <> · 审计报告 / 变更摘要 / 定向取消 {unknown}</>
-                )}
-              </p>
-            </details>
-          </article>
+                  ))}
+                <p>
+                  执行模型{" "}
+                  {items[0].task
+                    ? (items[0].task.evidence?.model ?? unknown)
+                    : session(items[0].to)?.modelName ||
+                      session(items[0].to)?.model ||
+                      unknown}{" "}
+                  {!items[0].task && (
+                    <> · 审计报告 / 变更摘要 / 定向取消 {unknown}</>
+                  )}
+                </p>
+              </>
+            )}
+          </ReceiptGroup>
         ))
+      )}
+      {relay && (
+        <RelaySheet
+          target={relay}
+          s={s}
+          open={open}
+          close={() => send(undefined)}
+        />
       )}
     </>
   );

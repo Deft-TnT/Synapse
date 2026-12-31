@@ -1,0 +1,77 @@
+.receipt > details > summary {
+  overflow-wrap: anywhere;
+  display: list-item;
+  min-height: 23px;
+}
+.receipt-line > div {
+  flex-wrap: wrap;
+}
+.receipt-line,
+.receipt .mono {
+  overflow-wrap: anywhere;
+}
+.receipt-line .task-outcome {
+  margin: 9px 0;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--inset) 60%, var(--panel));
+  padding: 9px 12px;
+}
+.task-outcome header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 13px;
+  color: var(--secondary);
+  font-size: 12px;
+}
+.task-outcome header strong {
+  color: var(--text);
+}
+.task-outcome header button {
+  margin-left: auto;
+  padding: 3px 7px;
+  font-size: inherit;
+}
+.task-outcome .audit-failed,
+.task-outcome summary {
+  color: var(--attention-ink);
+  font-weight: 600;
+}
+.receipt .task-outcome p {
+  margin: 6px 0 0;
+  color: var(--text);
+  max-height: 15em;
+  overflow: auto;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  user-select: text;
+}
+.task-outcome details {
+  padding-top: 7px;
+}
+.task-outcome ul {
+  margin: 6px 0 0;
+  padding-left: 17px;
+  max-height: 14em;
+  overflow: auto;
+  user-select: text;
+}
+.task-outcome li {
+  padding: 2px 0;
+}
+.task-outcome b {
+  margin-right: 7px;
+  font-weight: 550;
+}
+.task-evidence,
+.receipt-line .task-diff {
+  margin-top: 8px;
+  color: var(--secondary);
+}
+.task-evidence pre {
+  max-height: 17em;
+  overflow: auto;
+  white-space: pre-wrap;
+  user-select: text;
+}

@@ -11,7 +11,7 @@ mod store;
 use rusqlite::TransactionBehavior;
 use serde_json::{json, Value};
 use std::path::Path;
-pub use store::{archive_completed, auto_open_session, events, rows, seen, settings};
+pub use store::{activity, archive_completed, auto_open_session, events, rows, seen, settings};
 use store::{authenticate, db, load, now, public_task, required, same, save};
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 pub const AGENTS: [&str; 4] = ["codex", "claude", "antigravity", "deepseek"];

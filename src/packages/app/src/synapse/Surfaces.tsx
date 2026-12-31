@@ -134,9 +134,9 @@ export function Strip({ p, s, open }: Props) {
           <GripVertical size={12} />
         </button>
         {list.map((a) => {
-          const count = tasks(s, a.id).filter(
-              (r) => r.state === "running",
-            ).length,
+          const count = s?.providers.some((r) => r.id === a.id && r.enabled)
+              ? tasks(s, a.id).length
+              : 0,
             [tone, label] = status(s, a.id);
           return (
             <button
@@ -172,6 +172,8 @@ export function Strip({ p, s, open }: Props) {
 }
 const outcomes: Record<string, string> = {
   RESULT_RECEIVED: "开发阶段完成",
+  WAITING_APPROVAL: "协作等待授权",
+  REVISION_REQUIRED: "审计需要修改",
   COMPLETED: "整体协作完成",
   DELIVERY_UNCERTAIN: "交付待确认",
   FAILED: "协作失败",

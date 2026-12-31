@@ -126,6 +126,7 @@ pub fn run_with_options(
         .manage(synapse::main_window::MainWindow::default())
         .manage(synapse::notices::Notices::default())
         .manage(synapse::surfaces::SurfaceWindows::default())
+        .manage(collaboration::AgyUsage::default())
         .invoke_handler({
             let commands: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
                 requests::native_request,
@@ -140,9 +141,11 @@ pub fn run_with_options(
                 synapse::main_window::synapse_main_ready,
                 synapse::main_window::synapse_hide_main,
                 synapse::notices::synapse_notice,
+                synapse::notices::feed::synapse_task_feed,
                 synapse::client_launcher,
                 synapse::collaboration_receipts,
                 collaboration::collaboration_settings,
+                collaboration::synapse_agy_usage,
                 collaboration::collaboration_auto_open_session,
                 collaboration::collaboration_tasks,
                 collaboration::collaboration_events,

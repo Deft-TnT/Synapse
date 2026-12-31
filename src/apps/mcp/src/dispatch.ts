@@ -5,7 +5,8 @@ import {
   conversation,
   type Data,
 } from "./native-clients.ts";
-export class DeliveryRefused extends Error {}
+import { DeliveryRefused } from "./delivery-errors.ts";
+export { DeliveryRefused };
 export async function dispatch(
   target: string,
   project: string,

@@ -2,6 +2,8 @@
 
 Windows 桌面上的本地 Agent 监控与跨客户端协作工具。系统进程、快捷方式和托盘使用英文 **Synapse**，应用内和安装向导显示 **Synapse · 思脉**。支持 Antigravity、Codex、DeepSeek Harness 和 Claude Code。
 
+**v1.1.0** 把正在执行、等待授权和最近结束的会话放在同一屏。按 `Ctrl+K` 搜索，点项目名聚焦当前目录，点词元数看每轮用量。Antigravity 和 Codex 之间可用「双端接力」准备只读交接单。确认后把它发到原会话即可。
+
 ## 快速开始
 
 1. 从 [GitHub Releases](https://github.com/Deft-TnT/Synapse/releases/latest) 下载 Windows x64 安装包并运行。「设置 → 关于与软件更新」可检查新版、查看说明并安装签名更新。
@@ -11,7 +13,7 @@ Windows 桌面上的本地 Agent 监控与跨客户端协作工具。系统进�
 
 [安装与使用](docs/安装与使用.md) · [架构与状态机](docs/架构与维护.md) · [功能测试与验收报告](docs/功能测试与验收报告.md) · [四端能力矩阵](docs/四端能力矩阵与模块改造映射报告.md)
 
-[v1.0.0 正式版说明](docs/releases/v1.0.0.md) · [GitHub 上传与在线更新发布指南](docs/发布与更新指南.md)
+[v1.1.0 版本说明](docs/releases/v1.1.0.md) · [v1.0.1 版本说明](docs/releases/v1.0.1.md) · [GitHub 上传与在线更新发布指南](docs/发布与更新指南.md)
 
 ## 本地开发
 
@@ -20,7 +22,9 @@ Windows 桌面上的本地 Agent 监控与跨客户端协作工具。系统进�
 ```powershell
 pnpm install --frozen-lockfile
 pnpm check
+pnpm lint
 pnpm test
+node src/apps/desktop/tests/synapse-components.mjs
 pnpm run build:windows --bundle
 ```
 

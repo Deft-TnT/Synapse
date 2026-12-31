@@ -33,6 +33,7 @@ pub(super) fn db(root: &Path) -> Result<Connection> {
     c.execute_batch("CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY, body TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS messages(actor TEXT, mid TEXT, payload TEXT, task TEXT, PRIMARY KEY(actor,mid));
     CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY, task TEXT, state TEXT, at INTEGER);
+    CREATE INDEX IF NOT EXISTS events_task_seq ON events(task,seq);
     CREATE TABLE IF NOT EXISTS prefs(agent TEXT PRIMARY KEY, body TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS connections(agent TEXT PRIMARY KEY, seen INTEGER);")?;
     Ok(c)
@@ -143,21 +144,81 @@ pub fn archive_completed(root: &Path) -> Result<usize> {
 }
 
 pub fn events(root: &Path, since: u64, cursor: i64) -> Result<Vec<Value>> {
+    Ok(activity(root, since, cursor, None)?.events)
+}
+
+#[derive(Default)]
+pub struct Activity {
+    pub latest: i64,
+    pub counts: Option<Value>,
+    pub cursor: i64,
+    pub events: Vec<Value>,
+}
+
+/// Read counts and notices from one SQLite snapshot. Counts contain only
+/// the current state of each task, never a report, credential, or diff.
+pub fn activity(root: &Path, since: u64, cursor: i64, known: Option<i64>) -> Result<Activity> {
     let file = root.join("collaboration.sqlite");
     if !file.is_file() {
-        return Ok(Vec::new());
+        return Ok(Activity::default());
     }
     agent_hud_platform::private_directory(root)?;
     let c = Connection::open_with_flags(file, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     c.busy_timeout(std::time::Duration::from_millis(75))?;
-    let mut q=c.prepare("SELECT e.seq,e.state,e.at,t.body FROM events e JOIN tasks t ON e.task=t.id WHERE e.seq>? AND e.at>=? AND e.state IN ('RESULT_RECEIVED','COMPLETED','DELIVERY_UNCERTAIN','FAILED','PAUSED','QUOTA_EXHAUSTED','CLIENT_OFFLINE') ORDER BY e.seq LIMIT 64")?;
+    let read = c.unchecked_transaction()?;
+    let latest: i64 =
+        read.query_row("SELECT COALESCE(MAX(seq),0) FROM events", [], |r| r.get(0))?;
+    let counts = if known != Some(latest) {
+        let mut stmt = read.prepare(
+            "SELECT e.state,COUNT(*) FROM events e
+             JOIN (SELECT MAX(seq) AS last FROM events GROUP BY task) recent ON e.seq=recent.last
+             GROUP BY e.state",
+        )?;
+        let entries = stmt
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?
+            .collect::<rusqlite::Result<std::collections::BTreeMap<_, _>>>()?;
+        Some(json!(entries))
+    } else {
+        None
+    };
+    if cursor >= latest && known == Some(latest) {
+        return Ok(Activity {
+            latest,
+            counts,
+            cursor,
+            events: vec![],
+        });
+    }
+    // Keep completion milestones, but skip requests for action already resolved
+    // between two observer ticks. Do this before pagination, not after.
+    let mut q=read.prepare(
+        "SELECT e.seq,e.state,e.at,t.body FROM events e JOIN tasks t ON e.task=t.id
+         WHERE e.seq>? AND e.at>=? AND
+           (e.state IN ('RESULT_RECEIVED','COMPLETED','FAILED') OR
+             (e.state IN ('DELIVERY_UNCERTAIN','PAUSED','QUOTA_EXHAUSTED','CLIENT_OFFLINE',
+                          'WAITING_APPROVAL','REVISION_REQUIRED')
+              AND NOT EXISTS (SELECT 1 FROM events newer WHERE newer.task=e.task AND newer.seq>e.seq)))
+         ORDER BY e.seq LIMIT 64",
+    )?;
     let mut rows = q.query(params![cursor, since as i64])?;
     let mut events = vec![];
     while let Some(r) = rows.next()? {
         let t: Value = serde_json::from_str(&r.get::<_, String>(3)?)?;
         events.push(json!({"seq":r.get::<_,i64>(0)?,"state":r.get::<_,String>(1)?,"at":r.get::<_,i64>(2)?,"task_id":t["task_id"],"executor":t["executor"],"title":t["title"],"project":t["project"],"started_at":t["started_at"]}));
     }
-    Ok(events)
+    // A full page may have more notices behind it. In all other cases the
+    // high-water mark includes non-notifying transitions such as EXECUTING.
+    let next = if events.len() == 64 {
+        events[63]["seq"].as_i64().unwrap_or(cursor)
+    } else {
+        latest
+    };
+    Ok(Activity {
+        latest,
+        counts,
+        cursor: next,
+        events,
+    })
 }
 pub fn seen(root: &Path, agent: &str) -> Result<Option<i64>> {
     Ok(db(root)?

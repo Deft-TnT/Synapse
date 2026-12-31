@@ -1,5 +1,7 @@
 import { trackTurn } from "./active-turns.ts";
-import { spawn } from "node:child_process";
+import { AgyRefused, agyReceipt, agyNotice } from "./agy.ts";
+import { checkedAgy } from "./client-process.ts";
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
 import { program, environment, type Data } from "./native-clients.ts";
@@ -20,6 +22,9 @@ export function cliArguments(
           id,
         ]
       : [
+          "--no-server",
+          "--input-format",
+          "stream-json",
           "--output-format",
           "stream-json",
           ...(resume ? ["--conversation", id] : []),
@@ -38,34 +43,85 @@ export async function cliStart(
 ) {
   const id = resume ?? randomUUID(),
     args = cliArguments(agent, choice, id, !!resume);
-  if (agent === "antigravity") args.push("-p", text);
-  const child = spawn(program(agent), args, {
+  const exe =
+    agent === "antigravity"
+      ? await checkedAgy(!!resume).catch((e) => {
+          throw new AgyRefused(agyNotice(e));
+        })
+      : program(agent);
+  const child = spawn(exe, args, {
     cwd,
-    env: environment(),
+    env: environment(agent),
     windowsHide: true,
-    stdio: ["pipe", "pipe", "ignore"],
+    stdio: ["pipe", "pipe", "pipe"],
   });
+  return receiveInit(child, agent, cwd, text, choice, id, !!resume, notify);
+}
+
+export function receiveInit(
+  child: ChildProcessWithoutNullStreams,
+  agent: string,
+  cwd: string,
+  text: string,
+  choice: Data,
+  id: string,
+  resume: boolean,
+  notify?: (state: string, msg: string) => void,
+) {
   child.stdin.on("error", () => {});
-  child.stdin.end(agent === "claude" ? text : undefined);
-  return await new Promise<Data>((resolve, reject) => {
+  if (agent === "claude") child.stdin.end(text);
+  return new Promise<Data>((resolve, reject) => {
     let bound = false;
+    let ended = false,
+      blocked = false;
+    // Only a flag survives. Diagnostics can include prompt text or credentials.
+    createInterface({ input: child.stderr }).on("line", (line) => {
+      if (agent === "antigravity" && agyPermissionDenied(line)) blocked = true;
+    });
     const fail = (e: Error) => {
+      if (ended) return;
+      ended = true;
       clearTimeout(timer);
       if (bound) notify?.("FAILED", e.message);
       else reject(e);
     };
-    const timer = setTimeout(() => {
-      child.kill();
-      fail(Error("CLI session acceptance uncertain"));
-    }, 12000);
+    const timer = setTimeout(
+      () => {
+        child.kill();
+        fail(
+          agent === "antigravity"
+            ? new AgyRefused(
+                "反重力启动超时，未发送任务正文。请检查登录与 CLI 版本。",
+              )
+            : Error("CLI session acceptance uncertain"),
+        );
+      },
+      agent === "antigravity" ? 30000 : 12000,
+    );
     child.once("error", fail);
     child.once("close", (code) => {
+      if (ended) return;
+      if (!bound && agent === "antigravity") {
+        fail(
+          new AgyRefused(
+            "反重力未确认新会话，未发送任务正文。请检查官方 CLI 是否支持流式输入，以及账号是否已登录。",
+          ),
+        );
+        return;
+      }
+      if (bound && blocked) {
+        notify?.(
+          "WAITING_APPROVAL",
+          "反重力本轮有工具需要授权。请检查 agy 的 Synapse 回传权限，核实原会话后再继续。",
+        );
+        return;
+      }
       if (!bound || code !== 0)
         fail(Error(agent + " process ended with " + code));
       else
         notify?.(
           "PAUSED",
-          "Native CLI ended. A structured executor report is required.",
+          "客户端已结束本轮，尚未收到结构化回传。请检查原会话与 Synapse MCP 的回传权限。",
         );
     });
     createInterface({ input: child.stdout }).on("line", (line) => {
@@ -76,20 +132,44 @@ export async function cliStart(
         return;
       }
       if (
+        ended ||
         bound ||
+        !m ||
         !(agent === "antigravity"
           ? m.event === "init"
           : m.type === "system" && m.subtype === "init")
       )
         return;
-      const actual = m.session_id ?? m.conversation_id;
+      const actual =
+        agent === "antigravity"
+          ? (m.conversation_id ?? m.session_id)
+          : m.session_id;
       if (
         typeof actual !== "string" ||
         !actual ||
         ((resume || agent === "claude") && actual !== id)
       ) {
         child.kill();
-        fail(Error("Native session ID mismatch"));
+        fail(
+          agent === "antigravity"
+            ? new AgyRefused("反重力会话与指定 ID 不一致，未发送任务正文。")
+            : Error("Native session ID mismatch"),
+        );
+        return;
+      }
+      let receipt: Data;
+      try {
+        receipt =
+          agent === "antigravity"
+            ? agyReceipt(m.init, cwd, choice)
+            : { accepted_model: m.model };
+      } catch (error) {
+        child.kill();
+        fail(
+          new AgyRefused(
+            error instanceof Error ? error.message : "反重力未确认任务目录。",
+          ),
+        );
         return;
       }
       clearTimeout(timer);
@@ -98,14 +178,23 @@ export async function cliStart(
         if (!child.kill()) throw Error("Native stop failed");
       });
       child.once("close", release);
+      // The official CLI emits init before reading the first line. Do not
+      // send a prompt to an unconfirmed folder, session, model or effort.
+      if (agent === "antigravity") child.stdin.end(agyPrompt(text));
       resolve({
         session_id: actual,
         route: "cli",
-        accepted_model: agent === "antigravity" ? m.init?.model : m.model,
+        ...receipt,
       });
     });
   });
 }
+export const agyPrompt = (text: string) =>
+  JSON.stringify({ event: "user", message: { content: text } }) + "\n";
+export const agyPermissionDenied = (line: string) =>
+  /(?:permission|approval).{0,100}(?:required|denied|needed|blocked)|(?:denied|blocked|requires|needs).{0,100}(?:permission|approval)|permissions\.allow|(?:tool|mcp).{0,100}(?:denied|not allowed)/i.test(
+    line,
+  );
 export async function conversation(
   method: "CreateConversation" | "ListConversations" | "GetConversation",
   body: Data,

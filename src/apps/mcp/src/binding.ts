@@ -106,7 +106,7 @@ export function bind(
   const rows = sessions
     .filter(
       (row) =>
-        (row.client ?? row.source) === client &&
+        (row.source ?? row.client) === client &&
         !row.parentId &&
         typeof row.id === "string",
     )

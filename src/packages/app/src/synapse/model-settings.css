@@ -1,0 +1,85 @@
+.model-picker {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 12px 0;
+}
+.model-picker label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--secondary);
+  font-size: 12px;
+}
+.model-picker label:first-child {
+  flex: 1;
+  min-width: 230px;
+}
+.model-picker input,
+.model-picker select,
+.agy-path input {
+  height: 34px;
+  max-width: 100%;
+  width: 100%;
+  padding: 5px 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  font-size: 13px;
+  background: var(--subtle);
+  color: var(--text);
+}
+.model-picker button {
+  height: 34px;
+}
+.agy-path {
+  flex: 1;
+  white-space: nowrap;
+}
+.agy-path input {
+  max-width: 530px;
+}
+.settings-group .receipt summary {
+  padding-bottom: 8px;
+}
+.settings-group .receipt[open] summary {
+  padding-bottom: 12px;
+}
+.settings-group .receipt:not([open]) summary {
+  padding: 0;
+}
+.settings-group .receipt [role="status"],
+.settings-group [role="status"] {
+  color: var(--warm-ink);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.settings-group .hint {
+  line-height: 1.7;
+  color: var(--secondary);
+}
+.task-badge,
+.pending-tasks,
+.receipt-line .next-step {
+  color: var(--attention-ink);
+  background: color-mix(in srgb, var(--amber) 11%, var(--panel));
+}
+.task-badge {
+  font-size: 11px;
+  border-radius: 5px;
+  padding: 0 5px;
+}
+.pending-tasks {
+  white-space: nowrap;
+}
+.receipt-line .next-step {
+  padding: 8px 11px;
+  border-radius: 7px;
+}
+.workspace > .filters {
+  flex-wrap: wrap;
+}
+.workspace > .filters select {
+  max-width: min(320px, 40vw);
+  text-overflow: ellipsis;
+}

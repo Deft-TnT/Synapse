@@ -218,3 +218,5 @@ fn source_of_name(source: &str) -> &'static str {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod usage_only_tests;

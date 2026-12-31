@@ -32,6 +32,26 @@ impl AgentHudCore {
         self.refresh_sessions_revision(now);
         let logs = self.listed_sessions();
         let selected = logs.iter().copied().find(|log| log.id == id);
+        // The compact inspector is a ledger-only read. It never needs the
+        // conversation, filesystem paths, command arguments or even a title.
+        // An unindexed session must not fall through to a full detail page.
+        if params["usageOnly"] == true {
+            let source = params["source"].as_str().ok_or("Missing client")?;
+            let Some(log) = selected.filter(|log| log.source == source) else {
+                return Ok(Value::Null);
+            };
+            let every = self.selected();
+            let family = session_breakdown::Family::new(&every);
+            let row = self.session_row_usage(log, &family);
+            let (usage, _) = family.usage(log);
+            return Ok(json!({
+                "usage": crate::session_usage::tokens_json(usage),
+                "turnCount": row["turnCount"],
+                "contextTokens": row["contextTokens"],
+                "contextFill": row["contextFill"],
+                "turnBars": row["turnBars"],
+            }));
+        }
         let Some(selected) = selected else {
             if let Some(detail) = self.claude_project_detail(id, now) {
                 return Ok(detail);

@@ -1,7 +1,7 @@
 {
   "name": "agent-hud",
   "private": true,
-  "version": "1.0.1",
+  "version": "1.1.0",
   "type": "module",
   "packageManager": "pnpm@11.22.0",
   "scripts": {
@@ -29,7 +29,7 @@
     "test:acp": "cargo test --locked --manifest-path src/apps/acp/Cargo.toml",
     "test:ts": "node --test \"src/packages/*/test/*.test.ts\" \"src/apps/desktop/test/*.test.mjs\"",
     "test:mcp": "node --test src/apps/mcp/test/*.test.mjs",
-    "test:installer": "node --test src/apps/installer/test/*.test.mjs",
+    "test:installer": "node --test src/apps/installer/test/*.test.mjs src/tooling/build.test.mjs",
     "test:plugins": "node --test src/crates/platform/src/claude_plugin/*.test.mjs src/crates/platform/src/deepseek_plugin/*.test.mjs src/crates/agents/src/opencode/*.test.mjs",
     "parity:ledger": "node src/tooling/parity-ledger.mjs",
     "parity:oracle": "swift run -Xswiftc -enable-testing --package-path src/tooling/parity-oracle parity-oracle src/fixtures/parity/contracts",

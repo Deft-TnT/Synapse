@@ -1,7 +1,13 @@
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use synapse_collaboration as core;
-use tauri::WebviewWindow;
+use tauri::{Emitter, WebviewWindow};
+#[cfg(windows)]
+#[path = "collaboration/agy_windows.rs"]
+pub(crate) mod agy;
+#[cfg(not(windows))]
+#[path = "collaboration/agy_unix.rs"]
+pub(crate) mod agy;
 
 pub(crate) fn directory(demo: bool) -> Result<PathBuf, String> {
     let mut r = agent_hud_runtime::local_tools_directory()?;
@@ -68,6 +74,7 @@ pub(crate) async fn collaboration_settings(
     window: WebviewWindow,
     mode: tauri::State<'_, crate::AppState>,
     service: tauri::State<'_, crate::service::Service>,
+    usage: tauri::State<'_, AgyUsage>,
     agent: String,
     action: String,
     values: Option<Value>,
@@ -77,6 +84,17 @@ pub(crate) async fn collaboration_settings(
     }
     let demo = mode.demo;
     let dir = root(demo)?;
+    if action == "agy_path" && agent == "antigravity" {
+        if demo {
+            return Err("演示模式不访问客户端配置。".into());
+        }
+        let result = agy::settings(&dir, values.as_ref())?;
+        if values.is_some() {
+            usage.clear();
+            let _ = window.emit("synapse:agy-usage", Value::Null);
+        }
+        return Ok(result);
+    }
     if action == "catalog" {
         if demo {
             return Ok(json!({"models":[],"notice":"演示模式不读取本机模型目录"}));
@@ -94,7 +112,7 @@ pub(crate) async fn collaboration_settings(
             );
         }
         return tauri::async_runtime::spawn_blocking(move || {
-            read_catalog(&agent, dir.parent().ok_or("数据目录不可用")?)
+            read_catalog(&agent, dir.parent().ok_or("数据目录不可用")?, false)
         })
         .await
         .map_err(|e| e.to_string())?;
@@ -191,14 +209,21 @@ fn change_settings(
     )
 }
 
-fn read_catalog(agent: &str, data: &std::path::Path) -> Result<Value, String> {
+fn read_catalog(agent: &str, data: &std::path::Path, usage: bool) -> Result<Value, String> {
     let relay = crate::cli::resource("agent-hud-mcp").ok_or("缺少 MCP 程序")?;
     let engine = crate::cli::resource("agent-hud-engine").ok_or("缺少协作引擎")?;
     let home = agent_hud_runtime::home_directory()?;
     let mut cmd = std::process::Command::new(relay);
     crate::synapse::platform::hide_console(&mut cmd);
-    cmd.args(["--synapse-catalog", agent])
-        .env("AGENTHUD_ENGINE", engine)
+    if agent == "antigravity" {
+        agy::configure(&mut cmd, data);
+    }
+    if usage {
+        cmd.arg("--synapse-usage");
+    } else {
+        cmd.args(["--synapse-catalog", agent]);
+    }
+    cmd.env("AGENTHUD_ENGINE", engine)
         .env("AGENTHUD_DATA_DIR", data);
     if let Some(path) = crate::client_cli::executable("codex", &home) {
         cmd.env("SYNAPSE_CODEX_BIN", path);
@@ -208,7 +233,100 @@ fn read_catalog(agent: &str, data: &std::path::Path) -> Result<Value, String> {
     }
     let out = cmd.output().map_err(|e| e.to_string())?;
     if !out.status.success() {
-        return Err(String::from_utf8_lossy(&out.stderr).trim().to_owned());
+        return Err(match agent {
+            "codex" => "无法读取 Codex 模型目录，请检查桌面版或 CLI 的安装和登录状态。",
+            "antigravity" => "无法读取反重力数据，请检查官方 CLI 版本、登录和网络。",
+            _ => "无法读取模型目录，请检查客户端及协作投递服务。",
+        }
+        .to_owned());
     }
     serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())
+}
+
+/// One explicit request in the main window. Sharing it with the hover
+/// surface never starts a CLI, and results do not outlive this process.
+#[derive(Default)]
+pub(crate) struct AgyUsage(std::sync::Mutex<(Option<std::time::Instant>, Value)>);
+
+impl AgyUsage {
+    fn clear(&self) {
+        *self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = (None, Value::Null);
+    }
+    fn commit(&self, sent: std::time::Instant, next: &Value) -> bool {
+        let mut state = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if state.0 != Some(sent) {
+            return false;
+        }
+        state.1 = next.clone();
+        true
+    }
+}
+#[tauri::command]
+pub(crate) async fn synapse_agy_usage(
+    window: WebviewWindow,
+    mode: tauri::State<'_, crate::AppState>,
+    service: tauri::State<'_, crate::service::Service>,
+    cache: tauri::State<'_, AgyUsage>,
+    refresh: bool,
+) -> Result<Value, String> {
+    let allowed = matches!(window.label(), "main" | "strip")
+        && !mode.demo
+        && service
+            .latest_snapshot
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .and_then(|s| s["providers"].as_array())
+            .is_some_and(|rows| {
+                rows.iter()
+                    .any(|r| r["id"] == "antigravity" && r["enabled"] == true)
+            });
+    if !allowed {
+        return if refresh {
+            Err("请先开启 Antigravity 后台监控。".into())
+        } else {
+            Ok(Value::Null)
+        };
+    }
+    let sent = std::time::Instant::now();
+    {
+        let mut state = cache
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !refresh {
+            return Ok(state.1.clone());
+        }
+        if window.label() != "main" {
+            return Err("请在监控面板刷新额度。".into());
+        }
+        if state.0.is_some_and(|t| t.elapsed().as_secs() < 30) {
+            return Err("刚刚已请求刷新，请稍后再试。".into());
+        }
+        state.0 = Some(sent);
+    }
+    let data = agent_hud_runtime::local_tools_directory()?;
+    let result =
+        tauri::async_runtime::spawn_blocking(move || read_catalog("antigravity", &data, true))
+            .await
+            .map_err(|_| "额度读取中断，请稍后重试。".to_string())
+            .and_then(|r| r)
+            .and_then(|v| match v["notice"].as_str() {
+                Some(msg) => Err(msg.to_owned()),
+                None => Ok(v),
+            });
+    // Do not retain a previous account's buckets after a sign-out. A path
+    // change while the CLI is running also invalidates its pending result.
+    let next = result.as_ref().unwrap_or(&Value::Null);
+    if !cache.commit(sent, next) {
+        return Err("CLI 设置已更改，请重新读取。".to_owned());
+    }
+    let _ = window.emit("synapse:agy-usage", next);
+    result
 }

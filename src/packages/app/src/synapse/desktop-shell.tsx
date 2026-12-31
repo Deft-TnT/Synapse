@@ -80,7 +80,13 @@ export function useDesktopShell(
     if (!main) return;
     localStorage.setItem(savedTab, tab);
     const commands = (event: KeyboardEvent) => {
-      if (!event.ctrlKey || event.altKey || event.metaKey || event.repeat)
+      if (
+        !event.ctrlKey ||
+        event.altKey ||
+        event.metaKey ||
+        event.repeat ||
+        document.querySelector("dialog[open]")
+      )
         return;
       const key = event.key.toLowerCase();
       const index = Number(key) - 1;

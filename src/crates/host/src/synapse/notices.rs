@@ -1,3 +1,4 @@
+pub(crate) mod feed;
 use super::{surfaces, DesktopPrefs};
 use serde_json::{json, Value};
 use std::{
@@ -17,7 +18,7 @@ pub(crate) struct Notices {
 struct Queue {
     items: VecDeque<(String, Value)>,
     seen: HashSet<String>,
-    cursor: i64,
+    feed: feed::Feed,
     checked: Option<Instant>,
     empty_at: Option<Instant>,
 }
@@ -65,27 +66,20 @@ pub(crate) fn observe(app: &tauri::AppHandle, snapshot: &Value, changed: bool) {
     {
         queue.checked = Some(Instant::now());
         if let Ok(root) = crate::collaboration::directory(app.state::<crate::AppState>().demo) {
-            if root.join("collaboration.sqlite").is_file() {
-                if let Ok(events) =
-                    synapse_collaboration::events(&root, state.boot as u64, queue.cursor)
-                {
-                    for row in events {
-                        queue.cursor = row["seq"].as_i64().unwrap_or(queue.cursor);
-                        if on {
-                            let id = format!("{}-{}", row["task_id"], queue.cursor);
-                            queue.items.push_back((
-                                id.clone(),
-                                json!({
-                                    "id":id, "source":row["executor"]["client"],
-                                    "sessionId":row["executor"]["sessionId"],
-                                    "outcome":row["state"], "title":row["title"],
-                                    "project":row["project"],
-                                    "at":iso(row["at"].as_i64()),
-                                    "startedAt":iso(row["started_at"].as_i64()),
-                                }),
-                            ));
-                        }
-                    }
+            for row in queue.feed.read(app, &root, state.boot as u64) {
+                if on {
+                    let id = format!("{}-{}", row["task_id"], row["seq"]);
+                    queue.items.push_back((
+                        id.clone(),
+                        json!({
+                            "id":id, "source":row["executor"]["client"],
+                            "sessionId":row["executor"]["sessionId"],
+                            "outcome":row["state"], "title":row["title"],
+                            "project":row["project"],
+                            "at":iso(row["at"].as_i64()),
+                            "startedAt":iso(row["started_at"].as_i64()),
+                        }),
+                    ));
                 }
             }
         }

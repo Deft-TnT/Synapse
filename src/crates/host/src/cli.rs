@@ -38,6 +38,9 @@ pub fn entry(arguments: &[String]) -> Option<i32> {
     }
     command.env_remove("SYNAPSE_HARNESS_CHANNEL");
     if let Ok(data) = agent_hud_runtime::local_tools_directory() {
+        if arguments.iter().any(|arg| arg == "--caller") {
+            crate::collaboration::agy::configure(&mut command, &data);
+        }
         command.env("AGENTHUD_DATA_DIR", &data);
         command.env(
             "SYNAPSE_HARNESS_CHANNEL",

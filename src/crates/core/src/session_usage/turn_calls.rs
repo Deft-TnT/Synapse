@@ -44,7 +44,7 @@ pub(crate) fn turn_summary(calls: &[Call<'_>]) -> Value {
         "listCost": usd(price),
         "added": added,
         "largestNew": several.then_some(largest),
-        "largestShare": several.then(|| largest as f64 / added as f64),
+        "largestShare": if several { Some(largest as f64 / added as f64) } else { None },
     })
 }
 

@@ -21,9 +21,16 @@ import { Monitor, type Open } from "./Monitor";
 import { ThemePicker } from "./ThemePicker";
 import { brand, Settings } from "./Settings";
 import { Collaboration } from "./Collaboration";
+import { useTaskFeed } from "./task-feed";
 import { Strip, Notice } from "./Surfaces";
 import "./synapse.css";
 import "./refinements.css";
+import "./monitor.css";
+import "./desk.css";
+import "./relay.css";
+import "./usage.css";
+import "./model-settings.css";
+import "./task-result.css";
 
 const tabs = [
   ["monitor", "监控面板", Activity],
@@ -34,6 +41,7 @@ export default function App() {
   const surface = new URLSearchParams(location.search).get("surface") || "main";
   document.body.dataset.surface = surface;
   const active = useWindowActivity(surface !== "notice");
+  const feed = useTaskFeed(active && surface === "main");
   const p = usePreferences(),
     {
       snapshot: s,
@@ -194,6 +202,15 @@ export default function App() {
             >
               <I size={14} />
               {label}
+              {id === "collaboration" && feed.pending > 0 && (
+                <b
+                  aria-hidden="true"
+                  title={feed.pending + " 条协作需要处理"}
+                  className="task-badge"
+                >
+                  {feed.pending}
+                </b>
+              )}
             </button>
           ))}
         </nav>
@@ -241,7 +258,12 @@ export default function App() {
             refresh={() => void refresh()}
           />
         ) : tab === "collaboration" ? (
-          <Collaboration s={s} open={open} active={active} />
+          <Collaboration
+            s={s}
+            open={open}
+            active={active}
+            sequence={feed.revision}
+          />
         ) : (
           <Settings
             version={version}

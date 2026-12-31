@@ -4,6 +4,13 @@ use super::{kind_lists, new_tokens, prompt, usd, SessionUsage, Turn, PERIOD_MS, 
 use crate::{iso, pricing, Usage};
 use serde_json::{json, Value};
 
+fn share(part: u64, total: u64) -> Option<f64> {
+    if total == 0 {
+        return None;
+    }
+    Some(part as f64 / total as f64)
+}
+
 /// A token count as the session page reads it.
 pub(crate) fn tokens_json(usage: Usage) -> Value {
     json!({"input":usage.input,"output":usage.output,"cacheRead":usage.read,"cacheWrite":usage.write,"reasoning":usage.reasoning,"total":usage.total()})
@@ -46,7 +53,7 @@ impl SessionUsage {
     /// How full the context of the latest call was, 0…1.
     pub(crate) fn context_fill(&self) -> Option<f64> {
         let (context, window) = (self.context?, self.context_window?);
-        (window > 0).then(|| context as f64 / window as f64)
+        share(context, window)
     }
 
     /// Every call's tokens, sub-agents' included.
@@ -63,8 +70,7 @@ impl SessionUsage {
     /// prompt was sent.
     pub(crate) fn cache_hit_rate(&self) -> Option<f64> {
         let total = self.total();
-        let prompt = prompt(total);
-        (prompt > 0).then(|| total.read as f64 / prompt as f64)
+        share(total.read, prompt(total))
     }
 
     /// The id a kept turn goes by on the page.
@@ -149,7 +155,7 @@ impl SessionUsage {
                 let prompted = prompt(*usage);
                 json!({"id": id, "provider": source, "model": model,
                        "name": crate::naming::model_names::consumer_name(&id), "tokens": tokens_json(*usage),
-                       "cacheHitRate": (prompted > 0).then(|| usage.read as f64 / prompted as f64),
+                       "cacheHitRate": share(usage.read, prompted),
                        "priced": pricing::tier_starts(source, model).is_some()})
             }).collect::<Vec<_>>(),
         })

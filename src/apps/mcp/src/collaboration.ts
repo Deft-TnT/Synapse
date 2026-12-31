@@ -243,7 +243,13 @@ export function registerCollaboration(server: McpServer) {
                 s.source === actor.client &&
                 bare(actor.client, s.id) === actor.sessionId,
             );
-            const actual = await evidence(t, row);
+            const actual = await evidence(
+              t,
+              row,
+              meta?.client === "antigravity"
+                ? bare("antigravity", meta.sessionId)
+                : undefined,
+            );
             const v = await ctl("result", {
               ...p,
               evidence: actual,
