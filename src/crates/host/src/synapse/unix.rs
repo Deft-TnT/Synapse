@@ -1,3 +1,13 @@
+pub(crate) fn place_surface(
+    window: &tauri::WebviewWindow,
+    pos: tauri::PhysicalPosition<i32>,
+    size: tauri::PhysicalSize<u32>,
+) -> Result<(), String> {
+    window
+        .set_size(size)
+        .and_then(|_| window.set_position(pos))
+        .map_err(|e| e.to_string())
+}
 pub(crate) fn visibility(w: &tauri::WebviewWindow, show: bool) -> tauri::Result<()> {
     if show {
         w.show()

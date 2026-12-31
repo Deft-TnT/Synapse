@@ -14,6 +14,7 @@ pub(crate) struct Layout {
     anchor: Point,
     row_left: f64,
     above: bool,
+    expanded_left: f64,
 }
 
 fn place(
@@ -21,11 +22,12 @@ fn place(
     scale: f64,
     anchor: Option<Point>,
     count: u32,
-    expanded: bool,
+    detail: Option<u32>,
     notice: bool,
 ) -> (PhysicalPosition<i32>, PhysicalSize<u32>, Layout) {
     let px = |v: f64| (v * scale).round() as i32;
     let [left, top, right, bottom] = bounds;
+    let expanded = detail.is_some();
     let bar = px(20. + 40. * count.max(1) as f64).min(right - left);
     let row = px(48.).min(bottom - top);
     let clamp = |n: i32, min: i32, max: i32| n.clamp(min, max.max(min));
@@ -45,7 +47,7 @@ fn place(
     let wanted = if notice {
         px(160.)
     } else if expanded {
-        px(342.)
+        px(48. + f64::from(detail.unwrap_or(294).clamp(72, 330)))
     } else {
         row
     };
@@ -63,7 +65,14 @@ fn place(
     } else {
         row
     };
-    let x = clamp(anchor.x, left, right - w);
+    // Expose the projected offset while collapsed. CSS can pin the bar before
+    // WebView2 receives the resize, even at the right edge of a monitor.
+    let x = clamp(anchor.x - (w - bar) / 2, left, right - w);
+    let wide_x = if expanded {
+        x
+    } else {
+        clamp(anchor.x - (px(344.) - bar) / 2, left, right - px(344.))
+    };
     let y = if notice {
         clamp(
             if above {
@@ -88,6 +97,7 @@ fn place(
             anchor,
             row_left: (anchor.x - x) as f64 / scale,
             above,
+            expanded_left: (anchor.x - wide_x) as f64 / scale,
         },
     )
 }
@@ -101,22 +111,24 @@ pub(crate) async fn surface_layout(
     expanded: bool,
     visible: bool,
     topmost: bool,
+    detail_height: Option<u32>,
 ) -> Result<Option<Layout>, String> {
+    let detail = expanded.then_some(detail_height.unwrap_or(294));
     if window.label() == "strip" {
         let state = window.state::<DesktopPrefs>();
         let prefs = state.inner.lock().unwrap_or_else(|e| e.into_inner());
         let (current, anchor, topmost) = strip_settings(&json!(&prefs.1));
         drop(prefs);
-        return apply_layout(&window, anchor, current, expanded, current > 0, topmost);
+        return apply_layout(&window, anchor, current, detail, current > 0, topmost);
     }
-    apply_layout(&window, anchor, count, expanded, visible, topmost)
+    apply_layout(&window, anchor, count, detail, visible, topmost)
 }
 
 pub(super) fn apply_layout(
     window: &WebviewWindow,
     anchor: Option<Point>,
     count: u32,
-    expanded: bool,
+    detail: Option<u32>,
     visible: bool,
     topmost: bool,
 ) -> Result<Option<Layout>, String> {
@@ -158,16 +170,15 @@ pub(super) fn apply_layout(
         monitor.scale_factor(),
         anchor,
         count,
-        expanded,
+        detail,
         label == "notice",
     );
-    if window.inner_size().map_err(err)? != size {
-        window.set_size(size).map_err(err)?;
+    if window.inner_size().map_err(err)? != size || window.outer_position().map_err(err)? != pos {
+        super::platform::place_surface(window, pos, size)?;
     }
-    if window.outer_position().map_err(err)? != pos {
-        window.set_position(pos).map_err(err)?;
+    if window.is_always_on_top().map_err(err)? != topmost {
+        window.set_always_on_top(topmost).map_err(err)?;
     }
-    window.set_always_on_top(topmost).map_err(err)?;
     if !window.is_visible().map_err(err)? {
         super::platform::visibility(window, true).map_err(err)?;
         crate::activity::notify(window.app_handle(), label);
@@ -203,20 +214,23 @@ mod tests {
                     for y in [top, bottom - 1, top + 100] {
                         for count in 1..=4 {
                             let anchor = Some(Point { x, y });
-                            let (_, bar, _) = place(bounds, scale, anchor, count, false, false);
+                            let (_, bar, initial) =
+                                place(bounds, scale, anchor, count, None, false);
                             assert_eq!(
                                 bar.width,
                                 ((20. + 40. * count as f64) * scale).round() as u32
                             );
                             for notice in [false, true] {
                                 let (pos, size, layout) =
-                                    place(bounds, scale, anchor, count, true, notice);
+                                    place(bounds, scale, anchor, count, Some(294), notice);
                                 assert!(pos.x >= left && pos.y >= top);
                                 assert!(
                                     pos.x + size.width as i32 <= right
                                         && pos.y + size.height as i32 <= bottom
                                 );
                                 if !notice {
+                                    assert_eq!(initial.expanded_left, layout.row_left);
+                                    assert_eq!(initial.above, layout.above);
                                     assert_eq!(
                                         pos.x + (layout.row_left * scale).round() as i32,
                                         layout.anchor.x

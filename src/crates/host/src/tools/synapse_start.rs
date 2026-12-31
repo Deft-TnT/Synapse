@@ -54,7 +54,15 @@ pub(super) fn start(
         }
     }
     let messages = messages.ok_or("协作投递服务正在加载")?;
-    let reply = match messages.start_delegated_deepseek(request, resume.as_deref()) {
+    Ok(deliver(messages, request, resume.as_deref(), &root))
+}
+pub(crate) fn deliver(
+    messages: &AgentMessages,
+    request: agent_hud_runtime::delivery::StartRequest,
+    resume: Option<&str>,
+    root: &Path,
+) -> Value {
+    let reply = match messages.start_delegated_deepseek(request, resume) {
         Ok(r) => json!({
             "delivered": match r.state.as_str() { "started" => Some(true), "rejected" => Some(false), _ => None },
             "sessionId":r.session_id,
@@ -72,6 +80,6 @@ pub(super) fn start(
         }
     };
     let mut safe = reply;
-    synapse_collaboration::privacy::local(&root, &mut safe);
-    Ok(safe)
+    synapse_collaboration::privacy::local(root, &mut safe);
+    safe
 }

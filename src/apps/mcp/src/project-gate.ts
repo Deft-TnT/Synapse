@@ -8,6 +8,7 @@ import type { Data } from "./native-clients.ts";
 
 export type ProjectGate = {
   previousId?: string;
+  direct?: (reply: Data) => void;
   check?: () => Promise<void>;
   codexReleased?: (canOpen: boolean) => void;
 };

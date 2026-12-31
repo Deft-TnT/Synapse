@@ -16,7 +16,7 @@
 //   says which session it is and how the message went.
 
 /** The rounds that take words and starts, and the host's own check-in. */
-function inbox({ fs, path, service, read, write, remove, now, quietly, NAME, folder, host, version, desktop, roots, waiting }) {
+function inbox({ replies, fs, path, service, read, write, remove, now, quietly, NAME, folder, host, version, desktop, roots, waiting }) {
   const queues = new Map();
   // The Desktop app's host is preferred for a new session: it has a window
   // the session shows in. The app starts its host from this entry file; the
@@ -29,7 +29,11 @@ function inbox({ fs, path, service, read, write, remove, now, quietly, NAME, fol
   // ---- Models: what Harness offers, and the one the app names ----
   const CATALOG_MS = 600_000;
   let catalog;
-  let catalogAt = -Infinity;
+  let nextCatalog = 0, retryMs = 5_000, closed = false;
+  const retryCatalog = () => {
+    nextCatalog = now() + retryMs;
+    retryMs = Math.min(60_000, retryMs * 2);
+  };
   let catalogDefault;
   let catalogPending = false;
   const selection = (value) =>
@@ -53,54 +57,73 @@ function inbox({ fs, path, service, read, write, remove, now, quietly, NAME, fol
       return catalogDefault;
     }
   };
+  // DSH 0.4 split application settings from the session controller.
+  const catalogReader = () => {
+    const models = service("modelController");
+    if (typeof models?.catalog === "function") return () => models.catalog();
+    const sessions = service("sessionController");
+    if (typeof sessions?.modelCatalog === "function") return () => sessions.modelCatalog();
+  };
   /** Asks Harness for its models now and then: each provider's list. */
   const refreshCatalog = () => {
-    const controller = service("sessionController");
-    if (catalogPending || now() - catalogAt < CATALOG_MS || typeof controller?.modelCatalog !== "function")
-      return;
+    if (closed || catalogPending || now() < nextCatalog) return;
+    const load = catalogReader();
+    // The SDK can register its controller after plugin startup. Merely
+    // checking for a local service does not query the provider.
+    if (!load) return;
     catalogPending = true;
     Promise.resolve()
-      .then(() => controller.modelCatalog())
-      .then(
-        (found) => {
-          catalogDefault = selection(found?.default);
-          catalog = (Array.isArray(found?.groups) ? found.groups : []).map((group) => ({
-            id: String(group?.id ?? ""),
-            name: String(group?.name ?? ""),
-            models: (Array.isArray(group?.models) ? group.models : []).map((model) => ({
-              id: String(model?.id ?? ""),
-              name: String(model?.name ?? ""),
-              ...(model?.reasoning && Array.isArray(model.reasoning.efforts)
-                ? {
-                    reasoning: {
-                      efforts: model.reasoning.efforts
-                        .filter((effort) => typeof effort?.id === "string")
-                        .map((effort) => ({
-                          id: effort.id,
-                          name: String(effort.name ?? effort.id),
-                          ...(typeof effort.description === "string"
-                            ? { description: effort.description }
-                            : {}),
-                        })),
-                      ...(typeof model.reasoning.defaultEffort === "string"
-                        ? { defaultEffort: model.reasoning.defaultEffort }
-                        : {}),
-                    },
-                  }
-                : {}),
-            })),
-          }));
-          catalogAt = now();
-        },
-        () => {},
-      )
+      .then(load)
+      .then((found) => {
+        if (closed) return;
+        catalogDefault = selection(found?.default);
+        catalog = (Array.isArray(found?.groups) ? found.groups : []).map((group) => ({
+          id: String(group?.id ?? ""),
+          name: String(group?.name ?? ""),
+          models: (Array.isArray(group?.models) ? group.models : []).map((model) => ({
+            id: String(model?.id ?? ""),
+            name: String(model?.name ?? ""),
+            ...(model?.reasoning && Array.isArray(model.reasoning.efforts)
+              ? {
+                  reasoning: {
+                    efforts: model.reasoning.efforts
+                      .filter((effort) => typeof effort?.id === "string")
+                      .map((effort) => ({
+                        id: effort.id,
+                        name: String(effort.name ?? effort.id),
+                        ...(typeof effort.description === "string"
+                          ? { description: effort.description }
+                          : {}),
+                      })),
+                    ...(typeof model.reasoning.defaultEffort === "string"
+                      ? { defaultEffort: model.reasoning.defaultEffort }
+                      : {}),
+                  },
+                }
+              : {}),
+          })),
+        }));
+        // The desktop can check in before the account has loaded.
+        if (catalog.some(g => g.id && g.models.some(m => m.id))) {
+          nextCatalog = now() + CATALOG_MS;
+          retryMs = 5_000;
+        } else retryCatalog();
+        quietly(checkIn);
+      })
+      .catch(retryCatalog)
       .finally(() => {
         catalogPending = false;
       });
   };
-  const models = () => {
+  const checkIn = () => {
+    if (closed) return;
     refreshCatalog();
-    return catalog === undefined ? undefined : { default: defaultModel(), groups: catalog };
+    write(hostFile, {
+      at: now(),
+      desktop: inDesktop,
+      channelVersion: version(),
+      ...(catalog === undefined ? {} : { models: { default: defaultModel(), groups: catalog } }),
+    });
   };
   /**
    * Checks a model against Harness's live catalog before touching a session.
@@ -108,10 +131,9 @@ function inbox({ fs, path, service, read, write, remove, now, quietly, NAME, fol
    * default for new sessions, which a start must never do.
    */
   const advertised = async (chosen) => {
-    const controller = service("sessionController");
-    if (typeof controller?.modelCatalog !== "function")
-      throw new Error("This DeepSeek Harness cannot verify a session's model");
-    const found = await controller.modelCatalog();
+    const load = catalogReader();
+    if (!load) throw new Error("DeepSeek Harness 暂未提供模型目录，请重启插件后再试。");
+    const found = await load();
     const group = (Array.isArray(found?.groups) ? found.groups : []).find(
       (entry) => entry?.id === chosen.provider,
     );
@@ -153,13 +175,15 @@ function inbox({ fs, path, service, read, write, remove, now, quietly, NAME, fol
     }
     return agent ?? service("agents")?.get?.(sessionId);
   };
-  const selectSession = async (sessionId, chosen) => {
+  const selectSession = async (sessionId, chosen, checkFolder) => {
     const agent = await resolveAgent(sessionId);
     if (typeof agent?.model?.select !== "function")
       throw new Error("This DeepSeek Harness exposes no session-only model selector");
+    checkFolder?.(agent.session?.header?.cwd);
     await agent.model.select(chosen);
-    if (typeof agent.model.currentSelection === "function") {
-      const actual = selection(await agent.model.currentSelection());
+    const current = agent.model.current ?? agent.model.currentSelection;
+    if (typeof current === "function") {
+      const actual = selection(await current.call(agent.model));
       if (!actual || actual.provider !== chosen.provider || actual.model !== chosen.model ||
           (chosen.reasoningEffort && actual.reasoningEffort !== chosen.reasoningEffort))
         throw new Error("Harness session model readback disagrees with the request");
@@ -171,10 +195,29 @@ function inbox({ fs, path, service, read, write, remove, now, quietly, NAME, fol
    * also saves a session's choice as the model new sessions start in; the
    * app names one for this session only, so the one before is put back.
    */
-  const choose = async (sessionId, model) => {
+  const choose = async (sessionId, model, text, id) => {
+    const ticket = replies.ticket(id);
+    if (ticket && !model) throw new Error("直问缺少会话模型。");
     if (model === undefined || model === null) return;
     const chosen = selection(model);
-    if (chosen === undefined) throw new Error("Agent HUD named no model");
+    if (chosen === undefined) throw new Error("未指定有效的 DeepSeek Harness 模型。");
+    // A resumed Synapse task must be as strict as its first turn. Never use
+    // the controller selector that rewrites the user's application default.
+    const task = /^Synapse Task ([a-f0-9-]{36})\b/.exec(text)?.[1];
+    if (ticket || task) {
+      let actualFolder;
+      await advertised(chosen);
+      const selected = await selectSession(sessionId, chosen, (cwd) => {
+        actualFolder = cwd;
+        if (!model.expectedFolder) return;
+        const actual = harnessFolder(fs, path, cwd);
+        if (!actual || actual !== harnessFolder(fs, path, model.expectedFolder))
+          throw new Error("DSH 原对话目录已变化，未发送新消息。");
+      });
+      if (ticket) replies.begin(ticket, sessionId, selected, actualFolder);
+      else if (selected) write(folder("synapse", task + ".json"), {sessionId, selected, at:now()});
+      return;
+    }
     const controller = service("sessionController");
     if (typeof controller?.selectModel !== "function")
       throw new Error("This DeepSeek Harness cannot choose a session's model");
@@ -201,11 +244,13 @@ function inbox({ fs, path, service, read, write, remove, now, quietly, NAME, fol
     const takenAt = now();
     // Claimed before it is submitted, so a reload never submits it twice.
     write(file, { takenAt });
-    const became = (what) =>
+    const became = (what) => {
+      if (what.refused) replies.cancel(prompt.id, sessionId);
       quietly(() => write(file, { takenAt, ...what }));
+    };
     const previous = queues.get(sessionId) ?? Promise.resolve();
     const next = previous
-      .then(() => choose(sessionId, prompt.model))
+      .then(() => choose(sessionId, prompt.model, prompt.text, prompt.id))
       .then(() =>
         controller.prompt(
           {
@@ -272,21 +317,13 @@ function inbox({ fs, path, service, read, write, remove, now, quietly, NAME, fol
   };
 
   const starts = sessionStarts({
-    fs, path, service, read, write, now, quietly, NAME, folder, host,
+    replies, fs, path, service, read, write, now, quietly, NAME, folder, host,
     selection, advertised, hasSessionSelector, selectSession,
   });
   return {
     prompts,
     starts,
-    checkIn: () => {
-      const offered = models();
-      write(hostFile, {
-        at: now(),
-        desktop: inDesktop,
-        channelVersion: version,
-        ...(offered === undefined ? {} : { models: offered }),
-      });
-    },
-    stop: () => remove(hostFile),
+    checkIn,
+    stop: () => { closed = true; remove(hostFile); },
   };
 }

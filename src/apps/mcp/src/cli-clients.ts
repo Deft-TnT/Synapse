@@ -1,3 +1,4 @@
+import { agyResult } from "./native-usage.ts";
 import { prepareAgy } from "./agy-projects.ts";
 import { withRegistration, type ProjectGate } from "./project-gate.ts";
 import { directory } from "./binding.ts";
@@ -48,6 +49,8 @@ export async function cliStart(
   cwd = directory(cwd);
   const id = resume ?? randomUUID(),
     args = cliArguments(agent, choice, id, !!resume);
+  if (gate.direct && agent === "antigravity")
+    args.push("--mode", "plan", "--disable-slash-commands");
   const exe =
     agent === "antigravity"
       ? await checkedAgy(!!resume).catch((e) => {
@@ -71,6 +74,7 @@ export async function cliStart(
       !!resume,
       notify,
       project?.confirm,
+      gate.direct,
     );
   };
   return agent === "antigravity"
@@ -91,10 +95,12 @@ export function receiveInit(
   resume: boolean,
   notify?: (state: string, msg: string) => void,
   confirm?: (session: string, init: Data) => Promise<Data>,
+  direct?: (reply: Data) => void,
 ) {
   child.stdin.on("error", () => {});
   if (agent === "claude") child.stdin.end(text);
   return new Promise<Data>((resolve, reject) => {
+    let nativeSession = "";
     let bound = false,
       checking = false,
       projectWarning = false;
@@ -163,6 +169,14 @@ export function receiveInit(
       } catch {
         return;
       }
+      if (direct && bound && !ended && !blocked && m?.event === "result") {
+        const reply = agyResult(m.result, nativeSession);
+        if (reply) {
+          ended = true;
+          direct(reply);
+        }
+        return;
+      }
       if (
         ended ||
         checking ||
@@ -217,6 +231,7 @@ export function receiveInit(
       }
       clearTimeout(timer);
       bound = true;
+      nativeSession = actual;
       const release = trackTurn(agent, actual, async () => {
         if (!child.kill()) throw Error("Native stop failed");
       });

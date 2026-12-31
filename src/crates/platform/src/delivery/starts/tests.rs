@@ -1068,3 +1068,36 @@ fn desktop_detection_caches_live_probes_until_ttl_expires() {
     );
     assert_eq!(probes, 2, "once TTL expires, re-probes live desktop state");
 }
+
+#[test]
+fn harness_04_offers_the_main_environment_directory_and_ignores_stale_paths() {
+    let fixture = StartFixture::new();
+    let home = fixture.home();
+    let dsh = home.join("harness-test");
+    let storage = dsh.join("storages");
+    crate::os::private_directory(&storage).unwrap();
+    let current = home.join("新项目");
+    let stale = home.join("other");
+    fs::write(
+        storage.join("workspace.json"),
+        json!({
+            "global":{"workspaceIds":["known","removed","missing","bad"]},
+            "tables":{"workspaces":{
+                "known":{"defaultEnvironmentId":"main","path":stale},
+                "missing":{"defaultEnvironmentId":"gone","path":stale},
+                "bad":{"defaultEnvironmentId":"bad"}
+            },"environments":{
+                "main":{"resources":[{"kind":"dir","path":current},{"kind":"dir","path":stale}]},
+                "bad":{"resources":[{"kind":"file","path":stale}]}
+            }}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let mut starts = fixture.starts();
+    starts
+        .config
+        .environment
+        .insert("DSH_HOME".into(), dsh.to_string_lossy().into_owned());
+    assert_eq!(starts.deepseek_workspaces(), [current]);
+}

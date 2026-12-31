@@ -10,6 +10,7 @@ mod scheduler;
 pub mod skills;
 mod store;
 mod visible;
+pub mod workbench;
 use rusqlite::TransactionBehavior;
 use serde_json::{json, Value};
 use std::path::Path;
@@ -65,6 +66,9 @@ pub fn operate(root: &Path, request: &Value) -> Result<Value> {
         let owner = same(&t["origin"], actor);
         let reviewer = same(&t["reviewer"], actor);
         let executor = same(&t["executor"], actor);
+        if t["origin"]["client"] == "synapse" && agent != "deepseek" && action != "status" {
+            return Err("直问由本机原生回执结束，不能用其他工具代交。".into());
+        }
         if t["project"] != project || !(owner || executor || reviewer) {
             return Err("Task belongs to another session or project".into());
         }
@@ -155,6 +159,10 @@ pub fn operate(root: &Path, request: &Value) -> Result<Value> {
                             && p["state"] == "DELIVERY_UNCERTAIN")) =>
             {
                 t["error"] = p["error"].clone();
+                if owner && state == "DISPATCHED" && p["refused"] == true && p["state"] == "FAILED"
+                {
+                    t["body_sent"] = json!(false);
+                }
                 match required(p, "state")? {
                     "DELIVERY_UNCERTAIN" => "DELIVERY_UNCERTAIN",
                     "WAITING_APPROVAL" => "WAITING_APPROVAL",
@@ -264,7 +272,7 @@ pub fn operate(root: &Path, request: &Value) -> Result<Value> {
                 if n >= t["repair_limit"].as_u64().unwrap_or(0) {
                     return Err("No user-authorized repair round remains".into());
                 }
-                let round = json!({"round":n,"report":t["report"],"audit":t["audit"],"diff":t["scoped_diff"],"model":t["evidence"]});
+                let round = json!({"round":n,"report":t["report"],"audit":t["audit"],"diff":t["scoped_diff"],"model":t["evidence"],"handoff_chars":t["handoff_chars"]});
                 if !t["rounds"].is_array() {
                     t["rounds"] = json!([]);
                 }

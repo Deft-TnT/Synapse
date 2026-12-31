@@ -9,7 +9,7 @@ import {
   X,
 } from "lucide-react";
 import { Icon, type Open } from "./agent-icon";
-import { summary } from "./privacy";
+import { summary, sessionTitle } from "./privacy";
 import { duration, stamp, taskKey, unknown } from "./state";
 import {
   activity,
@@ -44,7 +44,7 @@ function SessionRow({
   inspect: (s: Session) => void;
   focus: () => void;
 }) {
-  const label = summary(r.title?.trim()) || "未命名会话";
+  const label = sessionTitle(r.title) || "未命名会话";
   const path = folder(r);
   const lane = laneOf(r);
   const time =

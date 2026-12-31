@@ -4,7 +4,7 @@ import { ChartNoAxesColumn, X } from "lucide-react";
 import type { Session } from "@agent-hud/protocol";
 import { Icon } from "./agent-icon";
 import { contextPercent, agentName, tokenLabel } from "./session-desk";
-import { summary } from "./privacy";
+import { summary, sessionTitle } from "./privacy";
 import {
   count,
   recommendedBar,
@@ -172,7 +172,7 @@ export function UsageSheet({
       </header>
       <div className="usage-name">
         <Icon id={row.source} />
-        <strong>{summary(row.title) || "未命名会话"}</strong>
+        <strong>{sessionTitle(row.title) || "未命名会话"}</strong>
         <span>
           {summary(row.modelName || row.model) || agentName(row.source)}
         </span>

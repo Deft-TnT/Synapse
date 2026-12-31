@@ -27,9 +27,16 @@ export function registerCollaboration(server: McpServer) {
     for (const t of v.queued ?? []) watchQueue(t.id, t.actor);
     return true;
   };
-  let ready: Promise<boolean> = Promise.resolve(false);
+  let ready: Promise<boolean> | undefined;
+  const authenticate = () =>
+    (ready ??= control("connected")
+      .then(resume)
+      .catch(() => {
+        ready = undefined;
+        return false;
+      }));
   server.server.oninitialized = () => {
-    ready = control("connected").then(resume, () => false);
+    void authenticate();
   };
   const binding = connectionBinding(server, installed);
   const descriptions: Record<keyof typeof schemas, string> = {
@@ -61,11 +68,8 @@ export function registerCollaboration(server: McpServer) {
       },
       async (input, context) => {
         try {
-          if (!(await ready)) {
-            ready = control("connected").then(resume, () => false);
-            if (!(await ready))
-              throw Error("Synapse client registration is invalid");
-          }
+          if (!(await authenticate()))
+            throw Error("Synapse 客户端登记无效，请在设置中修复接入。");
           const p = input.parsed;
           const meta = caller(context.mcpReq._meta as Data | undefined);
           const credentials = {
@@ -289,4 +293,5 @@ export function registerCollaboration(server: McpServer) {
       },
     );
   }
+  return authenticate;
 }

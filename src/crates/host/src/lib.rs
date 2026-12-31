@@ -115,6 +115,12 @@ pub fn run_with_options(
                     .unwrap_or_else(|error| instance::startup_failure(&error.to_string())),
             ));
     }
+    if !demo
+        && agent_hud_runtime::product::selected()
+        && synapse_collaboration::workbench::recover(&directory.join("collaboration")).is_err()
+    {
+        eprintln!("Synapse 工作台未能核实上次退出前的任务，未重发。");
+    }
     let initial_window = appearance::defer_main(&mut context.config_mut().app.windows);
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -148,6 +154,7 @@ pub fn run_with_options(
                 collaboration::synapse_agy_usage,
                 collaboration::collaboration_auto_open_session,
                 collaboration::collaboration_tasks,
+                collaboration::workbench::workbench_action,
                 collaboration::original::collaboration_open_original,
                 collaboration::collaboration_events,
                 collaboration::collaboration_archive_completed,

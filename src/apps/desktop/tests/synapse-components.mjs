@@ -4,6 +4,8 @@ import { readFile } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
+import { verifyAnchor } from "./strip-anchor.mjs";
+import { verifyStrip } from "./workbench-test.mjs";
 import { verifyInbox, verifyDesktop } from "./synapse-desk.mjs";
 
 const root = fileURLToPath(new URL("../dist/", import.meta.url));
@@ -107,6 +109,11 @@ try {
   browser = await chromium.launch({
     executablePath: process.env.SYNAPSE_TEST_BROWSER || undefined,
     headless: true,
+    args: [
+      "--disable-renderer-backgrounding",
+      "--disable-backgrounding-occluded-windows",
+      "--disable-background-timer-throttling",
+    ],
   });
   const ctx = await browser.newContext({
     colorScheme: "light",
@@ -114,6 +121,7 @@ try {
   });
   ctx.setDefaultTimeout(12000);
   const url = "http://127.0.0.1:" + server.address().port;
+  await verifyAnchor(browser, url, snapshot);
   const [main, strip, notice] = await Promise.all([
     ctx.newPage(),
     ctx.newPage(),
@@ -163,6 +171,7 @@ try {
   await strip.locator('[aria-label^="Codex ·"]').hover();
   await strip.locator(".hover-card .task").first().waitFor();
   assert.equal(await strip.locator(".hover-card .task").count(), 2);
+  await verifyStrip(strip);
   await strip.getByRole("button", { name: "打开会话 并发任务 A" }).click();
   assert(calls.some((c) => c.method === "open_session" && c.params.id === "a"));
   await main.getByRole("button", { name: "设置", exact: true }).click();
@@ -275,6 +284,8 @@ try {
   assert.equal(await notice.locator(".notice").count(), 0);
   assert.equal(await strip.locator('[aria-label^="Codex ·"]').count(), 0);
   await main.keyboard.press("Control+2");
+  await main.getByText("暂无新进展").waitFor();
+  await main.getByRole("button", { name: "全部记录", exact: true }).click();
   await main.getByText("暂无协作记录").waitFor();
   assert.deepEqual(errors, []);
   const native = await browser.newContext({

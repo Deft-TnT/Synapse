@@ -1,3 +1,4 @@
+import { verifyWorkbench } from "./workbench-test.mjs";
 import assert from "node:assert/strict";
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const fits = async (page) =>
@@ -103,6 +104,7 @@ export async function verifyDesktop(browser, url, snapshot) {
       },
       ...data.sessions,
     ];
+    const now = Date.now();
     const task = {
       project: "F:\\work\\project",
       state: "COMPLETED",
@@ -124,7 +126,7 @@ export async function verifyDesktop(browser, url, snapshot) {
         if (cmd === "cached_snapshot") return { snapshot: data, error: null };
         if (cmd === "desktop_preferences")
           return { revision: 0, values: { theme: "dark" } };
-        if (cmd === "plugin:app|version") return "1.1.1";
+        if (cmd === "plugin:app|version") return "2.0.0";
         if (cmd === "collaboration_auto_open_session") {
           if (typeof args?.enabled === "boolean")
             window.autoLaunch = args.enabled;
@@ -168,13 +170,26 @@ export async function verifyDesktop(browser, url, snapshot) {
             revision: 4,
             counts: { WAITING_APPROVAL: 1, COMPLETED: 2, AWAITING_RECEIVER: 1 },
           };
+        if (cmd === "workbench_action") {
+          (window.actions ??= []).push(args);
+          if (args.action === "check")
+            return {
+              configured: true,
+              skill: true,
+              project: args.input.project.toLowerCase(),
+              catalog: { models: [{ id: "test-light", efforts: ["low"] }] },
+            };
+          if (args.action === "receipt")
+            return { found: true, report: { work: "回执找回测试" } };
+          return { ids: ["second"] };
+        }
         if (cmd === "collaboration_tasks")
           return [
             {
               ...task,
               task_id: "claim",
               title: "指定对话验证",
-              updated_at: 50,
+              updated_at: now - 5 * 60_000,
               state: "AWAITING_RECEIVER",
               route: "visible",
               receiver_until: Date.now() + 290000,
@@ -184,16 +199,21 @@ export async function verifyDesktop(browser, url, snapshot) {
               ...task,
               task_id: "blocked",
               title: "等待工具权限",
-              updated_at: 40,
+              updated_at: now - 15 * 60_000,
               state: "WAITING_APPROVAL",
             },
-            { ...task, task_id: "first", title: "第一轮", updated_at: 11 },
+            {
+              ...task,
+              task_id: "first",
+              title: "第一轮",
+              updated_at: now - 44 * 60_000,
+            },
             {
               ...task,
               task_id: "refused",
               title: "原窗口占用，未发出",
               state: "FAILED",
-              updated_at: 33,
+              updated_at: now - 22 * 60_000,
               continued_from_task_id: "second",
               executor: { client: "antigravity", sessionId: null },
             },
@@ -207,8 +227,15 @@ export async function verifyDesktop(browser, url, snapshot) {
                 project_id: "project-native",
               },
               title: "第二轮",
+              evidence: {
+                model: "test-low",
+                effort: "low",
+                usage: { input: 11000, output: 30, cached: 9000 },
+              },
+              model_status: "VERIFIED",
+              handoff_chars: 39,
               continued_from_task_id: "first",
-              updated_at: 22,
+              updated_at: now - 33 * 60_000,
               started_at: 18000,
               finished_at: 102000,
               report: {
@@ -321,6 +348,8 @@ export async function verifyDesktop(browser, url, snapshot) {
       .getByText("2", { exact: true })
       .or(page.locator(".task-badge").filter({ hasText: "2" }))
       .waitFor();
+    await verifyWorkbench(page);
+    await button(page, "全部记录").click();
     await button(page, "待处理 2").click();
     await page
       .locator(".receipt summary strong")

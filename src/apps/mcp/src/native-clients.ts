@@ -1,3 +1,4 @@
+import { codexAnswer, codexMeter } from "./native-usage.ts";
 import { trackTurn } from "./active-turns.ts";
 import { codexServer, openCodexThread } from "./codex-server.ts";
 import { canonical, directory } from "./binding.ts";
@@ -18,7 +19,12 @@ import { join, relative, isAbsolute } from "node:path";
 import { homedir } from "node:os";
 
 export type Data = Record<string, any>;
-export async function codexCatalog(cwd: string) {
+export async function codexCatalog(
+  cwd: string,
+  inspect?: (
+    call: Awaited<ReturnType<typeof codexServer>>["call"],
+  ) => Promise<string>,
+) {
   const s = await codexServer(cwd);
   try {
     const cfg = (await s.call("config/read", { cwd })).config;
@@ -31,6 +37,7 @@ export async function codexCatalog(cwd: string) {
     } while (cursor);
     const def = models.find((m) => m.isDefault);
     return {
+      ...(inspect ? { projectCheck: await inspect(s.call) } : {}),
       models: models.map((m) => ({
         id: m.model || m.id,
         efforts: m.supportedReasoningEfforts.map(
@@ -71,6 +78,7 @@ export async function codexStart(
   gate: ProjectGate = {},
 ) {
   cwd = directory(cwd);
+  const answer = gate.direct ? codexAnswer() : undefined;
   let sent = false;
   let threadId: string | undefined;
   let turnId: string | undefined;
@@ -82,7 +90,15 @@ export async function codexStart(
   const finish = () => {
     if (!completed || !turnId || completed.id !== turnId || closing) return;
     closing = true;
-    if (completed.status === "failed")
+    if (
+      gate.direct &&
+      answer &&
+      threadId &&
+      completed.status === "completed" &&
+      !denied
+    )
+      gate.direct(answer.read(threadId, turnId, !resume));
+    else if (completed.status === "failed")
       notify("FAILED", completed.error?.message || "Codex turn failed");
     else if (denied)
       notify(
@@ -106,6 +122,7 @@ export async function codexStart(
   const s = await codexServer(
     cwd,
     (m) => {
+      if (answer && inThread(m.params)) answer.observe(m);
       if (m.method === "synapse/approvalDenied" && inThread(m.params))
         denied = true;
       if (m.method === "turn/completed" && inThread(m.params)) {
@@ -113,7 +130,7 @@ export async function codexStart(
         finish();
       }
     },
-    (p) => registered && inThread(p),
+    (p) => !gate.direct && registered && inThread(p),
   );
   try {
     const cfg = await s.call("config/read", { cwd }).catch(() => null);
@@ -184,6 +201,7 @@ export async function codexStart(
       session_id: id,
       turn_id: turnId,
       rollout: data.thread.path,
+      ...(resume ? { resumed: true } : {}),
       ...(typeof acceptedModel === "string"
         ? { accepted_model: acceptedModel }
         : {}),
@@ -241,6 +259,7 @@ export async function codexEvidence(receipt: Data, project: string) {
     throw Error("Rollout is outside client sessions");
   const f = await open(path);
   try {
+    const meter = codexMeter(receipt.turn_id, !!receipt.resumed);
     let session = false,
       active = false,
       model,
@@ -254,6 +273,7 @@ export async function codexEvidence(receipt: Data, project: string) {
         continue;
       }
       const p = row.payload;
+      if (session) meter.read(row);
       if (row.type === "session_meta") session = p.id === receipt.session_id;
       if (row.type === "turn_context") {
         active = p.turn_id === receipt.turn_id;
@@ -281,6 +301,7 @@ export async function codexEvidence(receipt: Data, project: string) {
           effort,
           source: "rollout/turn_context + assistant output",
           turn_id: receipt.turn_id,
+          ...(meter.usage() ? { usage: meter.usage() } : {}),
         }
       : {};
   } finally {

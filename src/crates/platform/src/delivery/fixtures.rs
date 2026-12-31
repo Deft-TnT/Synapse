@@ -175,7 +175,12 @@ impl StartFixture {
             claude_desktop: false,
             codex_desktop: false,
             task_root: self.root.join("tasks"),
-            environment: Default::default(),
+            // Never mix workspaces from a developer's live Harness profile into a fixture.
+            environment: [(
+                "DSH_HOME".to_string(),
+                self.home().join(".dsh").to_string_lossy().into_owned(),
+            )]
+            .into(),
         }
     }
     /// Installs or removes an app in the fixture's two application folders:

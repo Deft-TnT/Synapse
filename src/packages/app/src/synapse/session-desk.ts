@@ -7,7 +7,7 @@ import {
   turns,
   unknown,
 } from "./state.ts";
-import { summary } from "./privacy.ts";
+import { summary, sessionTitle } from "./privacy.ts";
 
 export type Lane = "all" | "attention" | "running" | "recent";
 export const lanes = {
@@ -114,7 +114,7 @@ export function matchRows(rows: Session[], project: string, query: string) {
     if (project && folderKey(s) !== project) return false;
     if (!words.length) return true;
     const text = [
-      summary(s.title),
+      sessionTitle(s.title),
       folder(s),
       agentName(s.source),
       s.model,

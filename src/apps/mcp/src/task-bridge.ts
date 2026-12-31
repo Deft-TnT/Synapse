@@ -123,13 +123,18 @@ export async function catalog(
         "未能连接当前 Synapse 实例的协作投递服务。请确认已开启服务，稍候重新查询。",
     };
   }
-  if (target === "deepseek" && !row?.models?.length)
+  if (target === "deepseek" && !row?.models?.length) {
+    const loading =
+      Array.isArray(row?.models) ||
+      /has not listed its models yet|模型目录尚未就绪/.test(row?.reason ?? "");
     return {
       models: [],
       unavailable: true,
-      notice:
-        "未检测到运行中的 DeepSeek Harness 或会话插件。请安装并启用 Synapse 会话插件，打开 Harness 会话后重试。",
+      notice: loading
+        ? "DSH 会话插件已在线，模型目录尚未就绪。Synapse 会自动重读，请稍后重新检查。若持续为空，请确认 DSH 已登录并选好模型。"
+        : "未检测到运行中的 DeepSeek Harness 或会话插件。请安装并启用 Synapse 会话插件，打开 Harness 会话后重试。",
     };
+  }
   if (!row?.models)
     throw Error(row?.reason || "Client model catalog unavailable");
   const result: Data = {

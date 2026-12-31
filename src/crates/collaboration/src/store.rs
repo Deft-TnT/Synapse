@@ -127,7 +127,7 @@ pub(super) fn public_task(mut t: Value) -> Value {
 pub fn rows(root: &Path) -> Result<Vec<Value>> {
     let c = db(root)?;
     super::visible::expire_pending(&c)?;
-    let mut q = c.prepare("SELECT body FROM tasks WHERE json_extract(body,'$.archived_at') IS NULL ORDER BY rowid DESC")?;
+    let mut q = c.prepare("SELECT json_set(json_remove(body,'$.baseline_snapshot','$.submitted_snapshot'),'$.event_seq',(SELECT MAX(seq) FROM events e WHERE e.task=t.id)) FROM tasks t WHERE json_extract(body,'$.archived_at') IS NULL ORDER BY rowid DESC")?;
     let raw = q
         .query_map([], |r| r.get::<_, String>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -195,7 +195,8 @@ pub fn activity(root: &Path, since: u64, cursor: i64, known: Option<i64>) -> Res
     let mut q=read.prepare(
         "SELECT e.seq,e.state,e.at,t.body FROM events e JOIN tasks t ON e.task=t.id
          WHERE e.seq>? AND e.at>=? AND
-           (e.state IN ('RESULT_RECEIVED','COMPLETED','FAILED') OR
+           (e.state IN ('COMPLETED','FAILED') OR
+             (e.state='RESULT_RECEIVED' AND json_extract(t.body,'$.origin.client') IS NOT 'synapse') OR
              (e.state IN ('DELIVERY_UNCERTAIN','PAUSED','QUOTA_EXHAUSTED','CLIENT_OFFLINE',
                           'WAITING_APPROVAL','AWAITING_RECEIVER','REVISION_REQUIRED')
               AND NOT EXISTS (SELECT 1 FROM events newer WHERE newer.task=e.task AND newer.seq>e.seq)))

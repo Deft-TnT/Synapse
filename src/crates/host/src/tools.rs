@@ -14,7 +14,7 @@ use tauri::Manager;
 
 mod caller;
 mod synapse_open;
-mod synapse_start;
+pub(crate) mod synapse_start;
 use caller::with_caller;
 enum ChannelState {
     Disabled,

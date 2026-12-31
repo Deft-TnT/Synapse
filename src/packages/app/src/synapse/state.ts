@@ -13,6 +13,7 @@ export interface Preferences {
   opacity: number;
   privateNotices: boolean;
   notify: boolean;
+  quietNight: boolean;
   timeout: number;
   anchor: Point | null;
 }
@@ -24,6 +25,7 @@ export const defaults: Preferences = {
   opacity: 90,
   privateNotices: false,
   notify: true,
+  quietNight: false,
   timeout: 6,
   anchor: null,
 };
@@ -50,6 +52,7 @@ export function preferences(storage: Pick<Storage, "getItem">): Preferences {
     bar: flag("bar"),
     privateNotices: flag("privateNotices"),
     notify: flag("notify"),
+    quietNight: flag("quietNight"),
     topmost: flag("topmost"),
     visible: Array.isArray(ids)
       ? agents.filter((a) => ids.includes(a.id)).map((a) => a.id)

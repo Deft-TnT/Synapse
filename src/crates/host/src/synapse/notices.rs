@@ -46,6 +46,13 @@ fn enabled(app: &tauri::AppHandle) -> bool {
     saved.1.get("notify") != Some(&Value::Bool(false))
 }
 
+fn quiet_at(hour: u32, outcome: &Value) -> bool {
+    !(8..23).contains(&hour)
+        && matches!(
+            outcome.as_str(),
+            Some("COMPLETED" | "RESULT_RECEIVED" | "completed" | "closed")
+        )
+}
 pub(crate) fn observe(app: &tauri::AppHandle, snapshot: &Value, changed: bool) {
     let Some(state) = app.try_state::<Notices>() else {
         return;
@@ -53,9 +60,18 @@ pub(crate) fn observe(app: &tauri::AppHandle, snapshot: &Value, changed: bool) {
     let mut queue = state.queue.lock().unwrap_or_else(|e| e.into_inner());
     let was_empty = queue.items.is_empty();
     let on = enabled(app);
+    let quiet = app
+        .state::<DesktopPrefs>()
+        .inner
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .1
+        .get("quietNight")
+        == Some(&Value::Bool(true));
+    let hour = chrono::Timelike::hour(&chrono::Local::now());
     if changed {
         for (key, row) in completions(snapshot, state.boot) {
-            if queue.seen.insert(key.clone()) && on {
+            if queue.seen.insert(key.clone()) && on && !(quiet && quiet_at(hour, &row["outcome"])) {
                 queue.items.push_back((key, row));
             }
         }
@@ -67,7 +83,7 @@ pub(crate) fn observe(app: &tauri::AppHandle, snapshot: &Value, changed: bool) {
         queue.checked = Some(Instant::now());
         if let Ok(root) = crate::collaboration::directory(app.state::<crate::AppState>().demo) {
             for row in queue.feed.read(app, &root, state.boot as u64) {
-                if on {
+                if on && !(quiet && quiet_at(hour, &row["state"])) {
                     let id = format!("{}-{}", row["task_id"], row["seq"]);
                     queue.items.push_back((
                         id.clone(),
@@ -255,6 +271,15 @@ pub(crate) fn synapse_notice(
 mod tests {
     use super::*;
 
+    #[test]
+    fn quiet_completion_never_hides_attention() {
+        for h in 0..24 {
+            assert_eq!(quiet_at(h, &json!("COMPLETED")), !(8..23).contains(&h));
+            for outcome in ["FAILED", "DELIVERY_UNCERTAIN", "WAITING_APPROVAL"] {
+                assert!(!quiet_at(h, &json!(outcome)));
+            }
+        }
+    }
     #[test]
     fn notice_lifetime_starts_after_drain_and_new_arrivals_cancel_expiry() {
         let at = Instant::now();

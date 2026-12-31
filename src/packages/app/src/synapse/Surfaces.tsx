@@ -1,175 +1,23 @@
-import { summary } from "./privacy";
+import { summary, sessionTitle } from "./privacy";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { getCurrentWindow } from "@tauri-apps/api/window";
-import { GripVertical, X } from "lucide-react";
+import { useLayout } from "./surface-layout";
+export { Strip } from "./Strip";
+import { X } from "lucide-react";
 import type { Snapshot } from "@agent-hud/protocol";
-import { Icon, Quotas, TaskRows, type Open } from "./Monitor";
+import { Icon, type Open } from "./Monitor";
 import {
   agents,
   completionKey,
   completions,
   duration,
-  shownAgents,
-  status,
-  tasks,
   unknown,
   type Completion,
-  type Point,
   type Preferences,
 } from "./state";
-import { desktopReady, update } from "./preferences";
 
-interface Layout {
-  anchor: Point;
-  rowLeft: number;
-  above: boolean;
-}
 type Props = { p: Preferences; s: Snapshot | null; open: Open };
-function useLayout(p: Preferences, expanded: boolean, visible: boolean) {
-  const [layout, setLayout] = useState<Layout | null>(null),
-    [display, rerun] = useState(0);
-  const pending = useRef(Promise.resolve());
-  const count = shownAgents(p).length;
-  useEffect(() => {
-    if (!isTauri()) return;
-    let inactive = false;
-    pending.current = pending.current
-      .catch(() => {})
-      .then(async () => {
-        if (inactive) return;
-        const result = await invoke<Layout | null>("surface_layout", {
-          anchor: p.anchor,
-          count,
-          expanded,
-          visible,
-          topmost: p.topmost || document.body.dataset.surface === "notice",
-        });
-        if (!inactive) setLayout(result);
-      })
-      .catch((e) => console.error("Surface layout", e));
-    return () => {
-      inactive = true;
-    };
-  }, [p.anchor?.x, p.anchor?.y, count, expanded, visible, p.topmost, display]);
-  useEffect(() => {
-    if (!isTauri()) return;
-    const un = getCurrentWindow().onScaleChanged(() => rerun((x) => x + 1));
-    // Display removal need not change DPI. Reconcile geometry even if no client emits new data.
-    const timer = setInterval(() => rerun((x) => x + 1), 15000);
-    return () => {
-      clearInterval(timer);
-      void un.then((f) => f());
-    };
-  }, []);
-  return layout;
-}
-export function Strip({ p, s, open }: Props) {
-  const list = shownAgents(p),
-    [hover, setHover] = useState<string | null>(null);
-  const active = list.find((a) => a.id === hover);
-  const hide = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const layout = useLayout(p, !!active, desktopReady() && !!list.length);
-  const drag = useRef(false);
-  const cancel = () => clearTimeout(hide.current);
-  useEffect(() => {
-    if (!active) setHover(null);
-  }, [active]);
-  useEffect(() => {
-    return () => clearTimeout(hide.current);
-  }, []);
-  const startDrag = async (e: React.PointerEvent) => {
-    if (e.button !== 0 || !isTauri()) return;
-    e.preventDefault();
-    cancel();
-    drag.current = true;
-    const win = getCurrentWindow();
-    try {
-      // Collapse at the same icon anchor before handing the native move loop to Windows.
-      if (active) {
-        await invoke("surface_layout", {
-          anchor: p.anchor,
-          count: list.length,
-          expanded: false,
-          visible: true,
-          topmost: p.topmost,
-        });
-        setHover(null);
-      }
-      await win.startDragging();
-      const position = await invoke<Point>("finish_strip_drag");
-      update({ anchor: { x: position.x, y: position.y } });
-    } finally {
-      drag.current = false;
-    }
-  };
-  if (!list.length) return null;
-  return (
-    <div
-      className={
-        "strip-surface " +
-        (active ? "expanded " : "") +
-        (layout?.above ? "above" : "below")
-      }
-      onPointerEnter={cancel}
-      onPointerLeave={() => {
-        cancel();
-        hide.current = setTimeout(() => setHover(null), 220);
-      }}
-    >
-      <div
-        className="bar"
-        style={{
-          marginLeft: layout?.rowLeft ?? 0,
-          width: 20 + list.length * 40,
-        }}
-      >
-        <button
-          className="grip"
-          aria-label="拖动悬浮条"
-          title="拖动悬浮条"
-          onPointerDown={startDrag}
-        >
-          <GripVertical size={12} />
-        </button>
-        {list.map((a) => {
-          const count = s?.providers.some((r) => r.id === a.id && r.enabled)
-              ? tasks(s, a.id).length
-              : 0,
-            [tone, label] = status(s, a.id);
-          return (
-            <button
-              className={"agent-button " + tone}
-              key={a.id}
-              aria-label={a.name + " · " + label}
-              onPointerEnter={() => {
-                cancel();
-                if (!drag.current) setHover(a.id);
-              }}
-              onFocus={() => setHover(a.id)}
-              onClick={() => open(a.id)}
-            >
-              <Icon id={a.id} />
-              {count > 1 ? <b>{count}</b> : <i />}
-            </button>
-          );
-        })}
-      </div>
-      {active && (
-        <article className="hover-card">
-          <header>
-            <Icon id={active.id} />
-            <h2>{active.name}</h2>
-            <small>{status(s, active.id)[1]}</small>
-          </header>
-          <Quotas s={s} id={active.id} />
-          <TaskRows s={s} id={active.id} open={open} />
-        </article>
-      )}
-    </div>
-  );
-}
 const outcomes: Record<string, string> = {
   RESULT_RECEIVED: "开发阶段完成",
   WAITING_APPROVAL: "协作等待授权",
@@ -259,7 +107,9 @@ export function Notice({ p, s, open }: Props) {
         </button>
       </header>
       <strong>
-        {p.privateNotices ? "任务状态已更新" : summary(item.title) || unknown}
+        {p.privateNotices
+          ? "任务状态已更新"
+          : sessionTitle(item.title) || unknown}
       </strong>
       {!p.privateNotices && (
         <small className="mono">{summary(item.project)}</small>

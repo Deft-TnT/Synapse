@@ -14,6 +14,7 @@ export type Catalog = {
   default?: string;
   cliEfforts?: string[];
   notice?: string;
+  projectCheck?: string;
 };
 export function lowest(efforts: string[] = []) {
   return [

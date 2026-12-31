@@ -29,7 +29,7 @@ export const name = "agent-hud";
 export const inject = ["agents"];
 
 /** The folder layout this file writes; the app reads it as `channelVersion`. */
-export const CHANNEL_VERSION = 4;
+export const CHANNEL_VERSION = 5;
 const CHECK_IN_MS = 5_000;
 const PROMPT_POLL_MS = 1_000;
 const ANSWER_POLL_MS = 250;
@@ -79,44 +79,13 @@ export function start(ctx, channel, options = {}) {
     timers.add(timer);
     return timer;
   };
-  const service = (key) => {
-    try {
-      return ctx.get?.(key);
-    } catch {
-      return undefined;
-    }
-  };
-
-  // ---- Files ----
-  const directory = (dir) => fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const write = (file, value) => {
-    directory(path.dirname(file));
-    const temp = `${file}.${crypto.randomUUID()}.tmp`;
-    try {
-      fs.writeFileSync(temp, JSON.stringify(value), { mode: 0o600 });
-      fs.renameSync(temp, file);
-    } catch (error) {
-      try {
-        fs.rmSync(temp, { force: true });
-      } catch {}
-      throw error;
-    }
-  };
-  const read = (file) => {
-    try {
-      return JSON.parse(fs.readFileSync(file, "utf8"));
-    } catch {
-      return undefined;
-    }
-  };
-  const remove = (file) => {
-    try {
-      fs.rmSync(file, { force: true, recursive: true });
-    } catch {}
-  };
+  const {service, write, read, remove, callNote, remember} =
+    harnessChannel({ctx, folder, host, notes, calls, now});
 
   // ---- What the app leaves for this host (agent-hud-inbox.mjs) ----
-  const left = inbox({ fs, path, service, read, write, remove, now, quietly, NAME, folder, host, version: CHANNEL_VERSION, desktop: options.desktop, roots: () => roots(), waiting: (id) => [...asks.values()].some((ask) => ask.sessionId === id) });
+  const replies = harnessReplies({ctx, now, read, write, folder, quietly, fs, path});
+  const version = () => typeof service("modelController")?.catalog === "function" ? CHANNEL_VERSION : 4;
+  const left = inbox({ replies, fs, path, service, read, write, remove, now, quietly, NAME, folder, host, version, desktop: options.desktop, roots: () => roots(), waiting: (id) => [...asks.values()].some((ask) => ask.sessionId === id) });
 
   // ---- Sessions ----
   const agents = () => {
@@ -135,7 +104,7 @@ export function start(ctx, channel, options = {}) {
     write(folder("sessions", `${id}.json`), {
       at: now(),
       host,
-      channelVersion: CHANNEL_VERSION,
+      channelVersion: version(),
     });
     checkedIn.add(id);
   };
@@ -144,6 +113,7 @@ export function start(ctx, channel, options = {}) {
     quietly(() => write(folder("sessions", `${id}.json`), { ended: now() }));
   };
   const checkIns = () => {
+    replies.clock();
     const open = new Set();
     for (const agent of roots()) {
       open.add(agent.id);
@@ -151,36 +121,6 @@ export function start(ctx, channel, options = {}) {
     }
     for (const id of [...checkedIn]) if (!open.has(id)) end(id);
     quietly(left.checkIn);
-  };
-
-  // ---- Who calls Agent HUD's MCP tools ----
-  const callNote = (exec) => {
-    const prefix = MCP_PREFIXES.find((p) => exec?.name?.startsWith?.(p));
-    const sessionId = exec?.agent?.id;
-    if (!prefix || typeof sessionId !== "string") return null;
-    const file = folder("calls", String(host), `${crypto.randomUUID()}.json`);
-    write(file, {
-      tool: exec.name.slice(prefix.length),
-      arguments: exec.arguments ?? {},
-      sessionId,
-      at: now(),
-    });
-    notes.add(file);
-    return file;
-  };
-  /** The call an approval is about, so its card can show what it does. */
-  const remember = (exec) => {
-    const callId = exec?.callId;
-    if (typeof callId !== "string" || typeof exec?.name !== "string") return;
-    let text = "";
-    try {
-      text = JSON.stringify(exec.arguments ?? {});
-    } catch {}
-    calls.set(callId, {
-      name: exec.name,
-      arguments: text.length > ARGUMENTS_LIMIT ? text.slice(0, ARGUMENTS_LIMIT) : text,
-    });
-    while (calls.size > 200) calls.delete(calls.keys().next().value);
   };
 
   // ---- Questions and approvals ----

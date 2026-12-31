@@ -15,7 +15,12 @@ export async function deliver(t: Data, actor: Data) {
   if (!text) throw Error("Missing backend return contract");
   const ctl = (action: string, params: Data) => control(action, actor, params);
   const fault = (task_id: string, state: string, error: string) =>
-    ctl("fault", { task_id, state, error });
+    ctl("fault", {
+      task_id,
+      state,
+      error,
+      ...(state === "FAILED" ? { refused: true } : {}),
+    });
   if (t.state === "REVISING")
     return sendRevision(t, ctl, async (target, text) => {
       const v = await host(

@@ -128,11 +128,11 @@ impl DeepSeekChannel {
             let hosts = self.0.hosts(now);
             Failure::Unavailable(
                 if hosts.is_empty() {
-                    "No DeepSeek Harness is running with Agent HUD's plugin"
+                    "未检测到运行中的 DeepSeek Harness 或 Synapse 会话插件。"
                 } else if hosts.iter().all(|host| host.version < MODEL_VERSION) {
                     OLD_PLUGIN
                 } else {
-                    "DeepSeek Harness has not listed its models yet; ask again in a few seconds"
+                    "DeepSeek Harness 模型目录尚未就绪，请稍后重新检查。"
                 }
                 .into(),
             )

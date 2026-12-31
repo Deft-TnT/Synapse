@@ -31,6 +31,7 @@ import "./relay.css";
 import "./usage.css";
 import "./model-settings.css";
 import "./task-result.css";
+import "./workspace-styles.css";
 
 const tabs = [
   ["monitor", "监控面板", Activity],

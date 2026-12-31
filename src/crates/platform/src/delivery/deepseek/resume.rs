@@ -19,7 +19,10 @@ impl DeepSeekChannel {
         if model.is_none() && request.reasoning_effort.is_some() {
             model = self.models(now)?.default;
         }
-        let choice = selection(model.as_deref(), request.reasoning_effort.as_deref())?;
+        let mut choice = selection(model.as_deref(), request.reasoning_effort.as_deref())?;
+        if let Some(selected) = choice.as_mut() {
+            selected["expectedFolder"] = serde_json::json!(request.folder);
+        }
         if choice.is_some() && self.0.channel_version(session) < MODEL_VERSION {
             return Err(Failure::Unsupported(OLD_PLUGIN.into()));
         }

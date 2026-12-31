@@ -97,6 +97,7 @@ fn save_preferences(
                     | "anchor"
                     | "notify"
                     | "privateNotices"
+                    | "quietNight"
                     | "timeout"
                     | "opacity"
             )

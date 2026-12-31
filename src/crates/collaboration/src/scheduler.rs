@@ -75,6 +75,14 @@ pub(super) fn claim(tx: &Transaction<'_>, root: &Path, t: &mut Value) -> Result<
     } else {
         "DISPATCHED"
     };
+    if t["route"] != "visible" {
+        let question = if revision { &t["revision"] } else { &t["task"] };
+        let extra = prompt(t, revision)
+            .chars()
+            .count()
+            .saturating_sub(question.as_str().unwrap_or("").chars().count());
+        t["handoff_chars"] = json!(extra);
+    }
     save(tx, t, next)?;
     Ok(true)
 }
@@ -105,6 +113,18 @@ pub(super) fn settle_parent(tx: &Transaction<'_>, t: &Value) -> Result<()> {
 pub(super) fn prompt(t: &Value, revision: bool) -> String {
     let id = t["task_id"].as_str().unwrap_or_default();
     let work = if revision { &t["revision"] } else { &t["task"] };
+    if t["origin"]["client"] == "synapse" && t["executor"]["client"] == "deepseek" {
+        return format!(
+            "只读，不改文件或委派，直接简答，无需调用协作工具。\n{}",
+            work.as_str().unwrap_or_default()
+        );
+    }
+    if t["origin"]["client"] == "synapse" {
+        return format!(
+            "只读，勿修改或委派。直接简答，勿调用 Synapse。\n{}",
+            work.as_str().unwrap_or_default()
+        );
+    }
     if !revision && t["access"] == "read" && t["review"] == false && t["round"] == 0 {
         return short_prompt(t, id, work.as_str().unwrap_or_default());
     }

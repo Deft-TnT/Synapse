@@ -13,7 +13,7 @@ import { pathToFileURL } from "node:url";
 const joined = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-plugin-module-"));
 fs.writeFileSync(
   path.join(joined, "agent-hud.mjs"),
-  ["agent-hud.mjs", "agent-hud-inbox.mjs", "agent-hud-starts.mjs", "agent-hud-steer.mjs"]
+  ["agent-hud.mjs", "agent-hud-inbox.mjs", "agent-hud-starts.mjs", "agent-hud-steer.mjs", "agent-hud-replies.mjs","agent-hud-channel.mjs"]
     .map((name) => fs.readFileSync(new URL(name, import.meta.url), "utf8"))
     .join(""),
 );
@@ -50,6 +50,7 @@ function harness() {
     },
     get(key) {
       if (key === "sessionController") return ctx.controller;
+      if (key === "modelController") return ctx.models;
       if (key === "agentDefaultModel") return ctx.defaults;
       return key === "workspaceRegistry" ? ctx.workspaces : undefined;
     },
@@ -643,4 +644,75 @@ test("a fresh local project creates a Harness session by cwd and notes its Synap
     assert.equal(json("calls", "4242", note).sessionId, session);
     assert.equal(json("calls", "4242", note).tool, "submit_result");
   });
+});
+
+test("DSH 0.4 environment, modelController and current readback keep the global default intact", async (t) => {
+  const {h,plugin,channel,json} = setup(t);
+  const cwd = path.join(channel, "项目");
+  fs.mkdirSync(cwd);
+  const model = {provider:"deepseek",model:"flash",reasoningEffort:"low"};
+  const fallback = {...model,reasoningEffort:"high"};
+  h.ctx.models = { catalog:async () => ({
+    default:fallback,groups:[{id:"deepseek",name:"DeepSeek",models:[{id:"flash",name:"Flash",
+      reasoning:{efforts:[{id:"low",name:"Low"}]}}]}],failures:[{message:"omit provider details"}]
+  })};
+  h.ctx.workspaces = {list:()=>[{id:"space",defaultEnvironmentId:"main"}],
+    environments:{mainDirectory:(id)=>id==="main"?cwd:undefined}};
+  const sent=[],created=[];
+  let actual,disagree=false,saved=0;
+  h.ctx.defaults = {currentSelection:()=>fallback, saveSelection:()=>{saved++}};
+  h.ctx.controller = {
+    resolveAgent:async()=>({agent:{session:{header:{cwd}},model:{
+      select:(m)=>{actual=m}, current:()=>disagree?fallback:actual
+    }}}),
+    create:async (req)=>{created.push(req);return {sessionId:session}},
+    selectModel:async()=>{saved++},
+    prompt:async (req)=>{sent.push(req);return {accepted:true}},
+  };
+  const id="64acfd68-169a-44d0-b2e2-9b454ade2cd5";
+  const ask=(id,folder="starts",expected=cwd)=>{
+    const target=folder==="starts"?"4242":session;
+    fs.mkdirSync(path.join(channel,folder,target),{recursive:true});
+    const file=id+".json";
+    fs.writeFileSync(path.join(channel,folder,target,file),JSON.stringify({
+      id,cwd,model:{...model,expectedFolder:expected},text:"Synapse Task "+id+"\nonly answer 1+2",at:1
+    }));
+    plugin.tick();
+    return ()=>json(folder,target,file);
+  };
+  const first=ask(id);
+  await until(()=>first().startedAt);
+  assert.deepEqual(created,[{workspaceId:"space"}]);
+  assert.deepEqual(json("synapse",id+".json").selected,model);
+  assert.deepEqual(sent.map(r=>r.sessionId),[session]);
+  plugin.tick();
+  const host=json("hosts","4242.json");
+  assert.deepEqual(host.models.default,fallback);
+  assert.ok(!JSON.stringify(host).includes("omit provider details"));
+  h.agents.set(session,{id:session});
+  const second=id.replace("64ac","77ac");
+  const again=ask(second,"prompts");
+  await until(()=>again().startedAt);
+  assert.deepEqual(json("synapse",second+".json").selected,model);
+  assert.deepEqual(sent.map(r=>r.sessionId),[session,session]);
+  const moved=ask(id.replace("64ac","88ac"),"prompts",channel);
+  assert.match(await until(()=>moved().refused),/目录/);
+  disagree=true;
+  const other=ask(id.replace("64ac","99ac"));
+  assert.match(await until(()=>other().refused),/readback/);
+  assert.equal(sent.length,2);
+  assert.equal(saved,0);
+});
+
+test("DSH desktop refuses ambiguous workspaces before creating any conversation", async (t) => {
+  const {h,channel,plugin,json}=setup(t);
+  const id="64acfd68-169a-44d0-b2e2-9b454ade2cd5";
+  let count=0;
+  h.ctx.workspaces={list:()=>[{id:"duplicate",path:channel},{id:"also",path:channel}]};
+  h.ctx.controller={create:()=>{count++},prompt:()=>{count++}};
+  fs.mkdirSync(path.join(channel,"starts","4242"),{recursive:true});
+  fs.writeFileSync(path.join(channel,"starts","4242",id+".json"),JSON.stringify({id,cwd:channel,text:"hello"}));
+  plugin.tick();
+  assert.match(await until(()=>json("starts","4242",id+".json").refused),/多个项目/);
+  assert.equal(count,0);
 });

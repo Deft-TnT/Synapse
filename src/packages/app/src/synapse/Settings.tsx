@@ -147,6 +147,17 @@ export function Settings({
           />
         </Row>
         <AutoOpenSession />
+        <Row name="夜间合并完成提醒">
+          <Toggle
+            label="夜间合并完成提醒"
+            checked={p.quietNight}
+            onChange={() => update({ quietNight: !p.quietNight })}
+          />
+        </Row>
+        <p className="hint">
+          23:00 至次日
+          08:00，普通完成记录留到「离开后」查看。审批和失败提醒照常显示。
+        </p>
       </section>
       <QuotaSettings {...{ s, busy, setIntervalMinutes, connectAgy }} />
       <CollaborationSettings />

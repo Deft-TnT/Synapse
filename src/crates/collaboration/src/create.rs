@@ -13,6 +13,16 @@ pub(super) fn create(tx: &Transaction<'_>, root: &Path, actor: &Value, p: &Value
     if target == agent || !AGENTS.contains(&target) || mid.is_empty() {
         return Err("Invalid delegation or missing message ID".into());
     }
+    if agent != "synapse" && actor["sessionId"].as_str().is_some_and(|s| !s.is_empty()) {
+        let local:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM tasks WHERE
+            json_extract(body,'$.origin.client')='synapse' AND json_extract(body,'$.project')=?1
+            AND json_extract(body,'$.executor.client')=?2 AND json_extract(body,'$.executor.sessionId')=?3
+            AND json_extract(body,'$.state') IN ('EXECUTING','WAITING_APPROVAL','PAUSED','DELIVERY_UNCERTAIN'))",
+            (project,agent,actor["sessionId"].as_str().unwrap_or_default()),|r|r.get(0))?;
+        if local {
+            return Err("直问仅限已选客户端，请勿再次委派。".into());
+        }
+    }
     let continuation = if p["continue_task_id"].is_string() {
         super::continuation::lookup(tx, actor, p)?
     } else {
@@ -24,7 +34,8 @@ pub(super) fn create(tx: &Transaction<'_>, root: &Path, actor: &Value, p: &Value
     let mut final_owner = actor.clone();
     if let Some(parent) = p["parent_task_id"].as_str() {
         let parent = load(tx, parent)?;
-        if !same(&parent["executor"], actor)
+        if parent["origin"]["client"] == "synapse"
+            || !same(&parent["executor"], actor)
             || parent["project"] != project
             || !matches!(parent["state"].as_str(), Some("EXECUTING" | "REVISING"))
         {
@@ -51,6 +62,10 @@ pub(super) fn create(tx: &Transaction<'_>, root: &Path, actor: &Value, p: &Value
             "access":p["access"].as_str().unwrap_or("write"),"route":p["route"],"baseline_snapshot":null,"created_at":now(),"wait_mode":p["wait_mode"],"review":p["review"].as_bool().unwrap_or(true),
             "repair_limit":read_settings(tx,agent)?["repair_limit"].as_u64().unwrap_or(0).min(p["repair_rounds"].as_u64().unwrap_or(0)).min(3),
             "round":0,"model_request":selection,"model_status":"REQUESTED"});
+    if agent == "synapse" {
+        task["local_batch"] = p["message_id"].clone();
+        task["local_count"] = p["local_count"].clone();
+    }
     if let Some(id) = p["parent_task_id"].as_str() {
         let mut parent = load(tx, id)?;
         if !parent["children"].is_array() {

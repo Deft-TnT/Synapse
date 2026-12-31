@@ -1,4 +1,28 @@
 use tauri::WebviewWindow;
+// Resizing and then moving separately briefly moves the icon away from
+// the pointer on bottom/right edges. Use a single non-activating operation.
+pub(crate) fn place_surface(
+    window: &WebviewWindow,
+    pos: tauri::PhysicalPosition<i32>,
+    size: tauri::PhysicalSize<u32>,
+) -> Result<(), String> {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SetWindowPos, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOZORDER,
+    };
+    let hwnd = window.hwnd().map_err(|e| e.to_string())?;
+    unsafe {
+        SetWindowPos(
+            hwnd,
+            None,
+            pos.x,
+            pos.y,
+            size.width as i32,
+            size.height as i32,
+            SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER,
+        )
+    }
+    .map_err(|e| e.to_string())
+}
 pub(crate) fn visibility(window: &WebviewWindow, show: bool) -> tauri::Result<()> {
     use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE, SW_SHOWNOACTIVATE};
     unsafe {

@@ -99,14 +99,33 @@ export function CopyValue({
   );
 }
 
+export type NativeUsage = { input: number; output: number; cached?: number };
 type Model = { model?: string; effort?: string };
 export type TaskData = {
+  local_batch?: string;
+  local_count?: number;
+  created_at?: number;
+  body_sent?: boolean;
+  event_seq?: number;
+  access?: string;
+  wait_mode?: string;
+  wake_status?: string;
+  handoff_chars?: number;
+  answer_truncated?: boolean;
+  rounds?: {
+    model?: Model & { turn_id?: string; usage?: NativeUsage };
+    round: number;
+    handoff_chars?: number;
+  }[];
+  evidence?: Model & { turn_id?: string; usage?: NativeUsage };
   task?: string;
   route?: string;
   receiver_until?: number;
   write_reserved?: boolean;
   receipt?: {
     session_id?: string;
+    turn_id?: string;
+    accepted_model?: string;
     route?: string;
     project_id?: string;
     project_scope?: string;
@@ -116,7 +135,6 @@ export type TaskData = {
   finished_at?: number | null;
   model_status: string;
   model_request: Model | null;
-  evidence?: Model;
   report?: unknown;
   audit?: unknown;
   review?: boolean;

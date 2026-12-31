@@ -23,11 +23,15 @@ pub fn deepseek_start(root: &Path, request: &Value) -> Result<(StartRequest, Opt
     {
         return Err("Synapse has no matching, unstarted DeepSeek dispatch for this project".into());
     }
+    deepseek_request(&task)
+}
+pub(super) fn deepseek_request(task: &Value) -> Result<(StartRequest, Option<String>)> {
+    let project = required(task, "project")?;
     Ok((
         StartRequest {
             provider: Provider::DeepSeek,
-            request_id: required(&task, "task_id")?.to_owned(),
-            text: prompt(&task, false),
+            request_id: required(task, "task_id")?.to_owned(),
+            text: prompt(task, false),
             folder: project.to_owned(),
             title: task["title"].as_str().map(str::to_owned),
             model: task["model_request"]["model"].as_str().map(str::to_owned),

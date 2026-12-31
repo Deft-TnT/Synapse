@@ -26,7 +26,7 @@ import {
   folder,
   laneOf,
 } from "./session-desk";
-import { summary } from "./privacy";
+import { summary, sessionTitle } from "./privacy";
 import { Icon, type Open } from "./agent-icon";
 import { SessionDesk } from "./SessionDesk";
 import { Quotas } from "./QuotaCard";
@@ -55,7 +55,7 @@ export function TaskRows({
         活动任务 <b>{known ? rows.length : "—"}</b>
       </div>
       {rows.map((r) => {
-        const label = summary(r.title) || unknown;
+        const label = sessionTitle(r.title) || unknown;
         const ctx = contextPercent(r);
         return (
           <div className="task" key={taskKey(r)}>

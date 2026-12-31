@@ -9,7 +9,7 @@
 
 [package]
 name = "agent-hud-acp"
-version = "1.1.2"
+version = "2.0.0"
 edition = "2021"
 rust-version = "1.90"
 license = "Apache-2.0"

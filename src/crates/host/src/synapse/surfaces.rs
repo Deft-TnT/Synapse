@@ -44,6 +44,6 @@ pub(super) fn reconcile_strip(app: &tauri::AppHandle) -> Result<(), String> {
         Some(window) => window,
         None => build(app, "strip")?,
     };
-    apply_layout(&window, anchor, count, false, true, topmost)?;
+    apply_layout(&window, anchor, count, None, true, topmost)?;
     Ok(())
 }
