@@ -62,6 +62,7 @@ test("Claude evidence excludes old, synthetic and foreign-session output; explic
 test("documented Antigravity service receives the model and initial prompt in the create call", async () => {
   const calls = [];
   const native = {
+    serviceProject: () => "confirmed-project",
     conversation: async (method, p) => {
       calls.push([method, p]);
       return { conversation: { id: "official" } };
@@ -81,6 +82,7 @@ test("documented Antigravity service receives the model and initial prompt in th
   );
   assert.equal(receipt.session_id, "official");
   assert.equal(calls[0][0], "CreateConversation");
+  assert.equal(calls[0][1].projectId, "confirmed-project");
   assert.equal(calls[0][1].model, "pro");
   assert.deepEqual(calls[0][1].prompt, [{ text: "first prompt" }]);
   assert.throws(() =>

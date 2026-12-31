@@ -148,6 +148,7 @@ pub fn run_with_options(
                 collaboration::synapse_agy_usage,
                 collaboration::collaboration_auto_open_session,
                 collaboration::collaboration_tasks,
+                collaboration::original::collaboration_open_original,
                 collaboration::collaboration_events,
                 collaboration::collaboration_archive_completed,
                 appearance::window_appearance,
@@ -305,29 +306,5 @@ pub fn run_with_options(
         .on_window_event(window_events::handle)
         .build(context)
         .unwrap_or_else(|error| instance::startup_failure(&error.to_string()))
-        .run(|app, event| {
-            // The app lives in the menu bar: closing its last window does not quit it.
-            if let tauri::RunEvent::ExitRequested {
-                code: None, api, ..
-            } = &event
-            {
-                api.prevent_exit();
-            }
-            if matches!(event, tauri::RunEvent::Exit) {
-                coordinator::stop(app);
-                if !agent_hud_runtime::product::selected() {
-                    screens::shutdown(app);
-                    inspect::shutdown(app);
-                }
-                if let Some(service) = app.try_state::<Service>() {
-                    service.stop();
-                }
-                if let Some(windows) = app.try_state::<hud::HudWindows>() {
-                    windows.stop();
-                }
-            }
-            if shell::reopened(&event) {
-                auxiliary::show(app);
-            }
-        });
+        .run(window_events::run);
 }

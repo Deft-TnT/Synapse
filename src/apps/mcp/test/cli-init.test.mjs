@@ -18,7 +18,7 @@ const init = {
   conversation_id: "same",
   init: { cwd: folder, model: choice.model },
 };
-function native() {
+function native(confirm) {
   const child = Object.assign(new EventEmitter(), {
     stdin: new PassThrough(),
     stdout: new PassThrough(),
@@ -38,6 +38,7 @@ function native() {
     "same",
     true,
     (s, m) => states.push({ s, m }),
+    confirm,
   );
   return {
     child,
@@ -96,4 +97,42 @@ test("Windows Codex fallback ignores relative folders and never starts the proje
     agyModels("warning: loading\nplainid\tDisplay name\ninitializing tools"),
     [{ id: "plainid" }],
   );
+});
+test("a project warning, confirmed cancellation and process death during project checks send no prompt", async () => {
+  for (const race of ["warning", "cancel", "close"]) {
+    let finish;
+    const pending = new Promise((r) => {
+      finish = r;
+    });
+    const { child, receipt, emit } = native(async () => {
+      await pending;
+      if (race === "cancel") throw Error("cancelled");
+      return { project_id: "ag" };
+    });
+    emit(init);
+    emit(init);
+    if (race === "warning")
+      child.stderr.write('warning: project "missing" not found\n');
+    if (race === "close") child.emit("close", 0);
+    finish();
+    await assert.rejects(receipt, AgyRefused);
+    assert.equal(child.stdin.readableLength, 0);
+  }
+});
+test("a slow native project check and repeated init produce a single delivery", async () => {
+  let finish;
+  const pending = new Promise((r) => {
+    finish = r;
+  });
+  const { child, receipt, emit } = native(async () => {
+    await pending;
+    return { project_id: "confirmed" };
+  });
+  emit(init);
+  emit(init);
+  assert.equal(child.stdin.readableLength, 0);
+  finish();
+  assert.equal((await receipt).project_id, "confirmed");
+  assert.equal(child.stdin.read().toString(), agyPrompt(text));
+  child.emit("close", 0);
 });

@@ -1,3 +1,4 @@
+import { gateFor } from "./project-gate.ts";
 import { bare, sessionProject } from "./binding.ts";
 import { deliveryFault } from "./delivery-errors.ts";
 import { dispatch as dispatchTask } from "./dispatch.ts";
@@ -8,6 +9,7 @@ import { sendRevision } from "./review.ts";
 import type { Data } from "./native-clients.ts";
 
 export async function deliver(t: Data, actor: Data) {
+  if (t.route === "visible") return;
   const id = t.task_id,
     text = t.dispatch_prompt;
   if (!text) throw Error("Missing backend return contract");
@@ -35,6 +37,13 @@ export async function deliver(t: Data, actor: Data) {
     void ctl("native_end", { task_id: id, state, error: msg }).catch(() => {});
   };
   try {
+    const gate = gateFor(t, ctl);
+    const released =
+      t.executor.client === "codex"
+        ? new Promise<boolean>((resolve) => {
+            gate.codexReleased = resolve;
+          })
+        : Promise.resolve(true);
     const receipt = await dispatchTask(
       t.executor.client,
       actor.project,
@@ -58,6 +67,7 @@ export async function deliver(t: Data, actor: Data) {
       undefined,
       t.access === "read",
       t.resume_session_id ?? undefined,
+      gate,
     );
     const sessionId = bare(t.executor.client, receipt.session_id);
     const committed = await ctl("accepted", {
@@ -67,17 +77,18 @@ export async function deliver(t: Data, actor: Data) {
     });
     accepted = true;
     if (committed.auto_open_session === true && !committed.duplicate)
-      void Promise.resolve()
-        .then(() =>
-          engine.request("synapse_open_session", {
+      void released
+        .then((ready) => {
+          if (!ready) return;
+          return engine.request("synapse_open_session", {
             agent: actor.client,
             token: process.env.SYNAPSE_CREDENTIAL,
             actor,
             target: t.executor.client,
             id: sessionId,
             task_id: id,
-          }),
-        )
+          });
+        })
         .catch(() => {});
     if (pending) notify(pending.state, pending.msg);
   } catch (e) {

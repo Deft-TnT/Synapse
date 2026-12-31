@@ -67,6 +67,80 @@ pub(crate) fn configure(cmd: &mut Command, data: &Path) {
     }
 }
 
+// Explicit, local user action only. Never run a shell, an executable picked
+// by a task, or a relative program from the project's working directory.
+pub(super) fn open_original(
+    dir: &Path,
+    home: &Path,
+    project: &Path,
+    session: &str,
+) -> Result<(), String> {
+    use std::{env, os::windows::process::CommandExt, path::PathBuf};
+    let path = match read(dir)? {
+        Some(path) if valid(&path) => PathBuf::from(path),
+        Some(_) => return Err("已配置的 agy 路径失效，请在设置中重新选择。".into()),
+        None => {
+            let mut candidates = Vec::new();
+            if let Some(local) = env::var_os("LOCALAPPDATA") {
+                candidates.push(PathBuf::from(local).join("agy/bin"));
+            }
+            candidates.push(home.join(".local/bin"));
+            if let Some(paths) = env::var_os("PATH") {
+                candidates.extend(env::split_paths(&paths));
+            }
+            candidates
+                .into_iter()
+                .map(|p| p.join("agy.exe"))
+                .find(|p| {
+                    p.to_str().is_some_and(valid)
+                        && !p.starts_with(project)
+                        && p.canonicalize().is_ok_and(|exe| {
+                            project
+                                .canonicalize()
+                                .is_ok_and(|root| !exe.starts_with(root))
+                        })
+                })
+                .ok_or("未找到 agy.exe，请在设置中选择官方 CLI 路径。")?
+        }
+    };
+    let mut cmd = Command::new(path);
+    cmd.current_dir(project)
+        .args(["--no-server", "--conversation", session])
+        .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
+        .creation_flags(0x0000_0010); // CREATE_NEW_CONSOLE
+    for key in [
+        "SYNAPSE_CALLER",
+        "SYNAPSE_CREDENTIAL",
+        "SYNAPSE_LAUNCHER",
+        "ANTIGRAVITY_LS_ADDRESS",
+        "ANTIGRAVITY_CSRF_TOKEN",
+        "ANTIGRAVITY_PROJECT_ID",
+        "ANTIGRAVITY_CONVERSATION_ID",
+        "CODEX_THREAD_ID",
+    ] {
+        cmd.env_remove(key);
+    }
+    crate::synapse::platform::agy_proxy(&mut cmd);
+    if env::var_os("HTTPS_PROXY").is_none() && env::var_os("ALL_PROXY").is_none() {
+        let proxy = cmd
+            .get_envs()
+            .find(|(k, _)| *k == "SYNAPSE_AGY_PROXY")
+            .and_then(|(_, v)| v)
+            .map(|v| v.to_owned());
+        if let Some(value) = proxy {
+            cmd.env("HTTPS_PROXY", value);
+        }
+    }
+    cmd.env_remove("SYNAPSE_AGY_PROXY");
+    let mut child = cmd
+        .spawn()
+        .map_err(|_| "无法启动反重力原对话，请检查 agy 路径与版本。")?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

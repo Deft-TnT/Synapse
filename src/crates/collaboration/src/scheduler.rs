@@ -60,11 +60,22 @@ pub(super) fn claim(tx: &Transaction<'_>, root: &Path, t: &mut Value) -> Result<
             save(tx, &mut p, "PAUSED")?;
         }
     }
-    t["baseline_snapshot"] = baseline::capture(Path::new(project), root)?;
+    if t["route"] == "visible" {
+        t["receiver_until"] = json!(super::store::now() + super::visible::TTL);
+    } else {
+        t["baseline_snapshot"] = baseline::capture(Path::new(project), root)?;
+    }
     let revision = t["queued_revision"] == true;
     t["queued_revision"] = Value::Null;
     t["write_reserved"] = json!(t["access"] != "read");
-    save(tx, t, if revision { "REVISING" } else { "DISPATCHED" })?;
+    let next = if t["route"] == "visible" {
+        "AWAITING_RECEIVER"
+    } else if revision {
+        "REVISING"
+    } else {
+        "DISPATCHED"
+    };
+    save(tx, t, next)?;
     Ok(true)
 }
 fn held(t: &Value) -> bool {

@@ -160,6 +160,7 @@ export async function evidence(
   row: Data | undefined,
   callerSession?: string,
 ) {
+  if (t.receipt?.route === "visible") return {};
   if (t.executor.client === "antigravity" && t.receipt?.route === "cli")
     return agyEvidence(t, callerSession);
   if (t.executor.client === "claude")

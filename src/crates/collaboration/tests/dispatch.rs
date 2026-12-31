@@ -141,8 +141,16 @@ fn auto_open_global_preference_is_separate_and_requires_the_exact_accepted_recei
         forged[field] = json!("claude");
         assert!(core::dispatch::verified_executor_project(root, &forged).is_err());
     }
+    let cancelled = request.clone();
     request["actor"]["project"] = json!(tempfile::tempdir().unwrap().path());
     assert!(core::dispatch::verified_executor_project(root, &request).is_err());
+    f.run(
+        "cancel",
+        "codex",
+        json!({"task_id":t["task_id"],"message_id":"cancel-before-open"}),
+    )
+    .unwrap();
+    assert!(core::dispatch::verified_executor_project(root, &cancelled).is_err());
     assert!(!core::auto_open_session(root, Some(false)).unwrap());
     assert!(!core::auto_open_session(root, None).unwrap());
 }

@@ -4,6 +4,7 @@ export type Relay = {
   session: string;
   path: string;
   previous?: string;
+  visible?: boolean;
 };
 
 export type Catalog = {
@@ -92,12 +93,15 @@ export function relayText(
     access: "read",
     review: false,
     message_id: message,
-    ...choice,
+    ...(relay.visible ? { delivery: "visible" } : choice),
     ...(relay.previous ? { continue_task_id: relay.previous } : {}),
     task: "仅做只读分析，不修改项目。" + clean,
   };
   return (
     "请在当前项目调用 synapse.delegate_task，参数如下。若项目或模型不匹配请暂停，不要改用其他项目或模型。若返回 RUNNING，请继续调用 await_task_result 等待同一任务。重试沿用相同 message_id。\n" +
+    (relay.visible
+      ? "这是指定对话接收，使用该对话当前模型。返回 AWAITING_RECEIVER 时请把领取参数给我，并继续用 await_task_result 等待，勿再后台派发。\n"
+      : "") +
     JSON.stringify(args, null, 2)
   );
 }

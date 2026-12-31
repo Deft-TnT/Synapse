@@ -96,6 +96,9 @@ if (process.argv.includes("--synapse-control")) {
     const p = req.params;
     let result = {};
     switch (req.method) {
+      case "thread/unsubscribe":
+        event("released " + p.threadId);
+        break;
       case "config/read":
         result = { config };
         break;
@@ -190,6 +193,9 @@ if (process.argv.includes("--synapse-control")) {
             detected: true,
           })),
           sessions: [
+            ...(target==="codex" && p.agent===target ? [{
+              id:"codex:"+caller, source:"codex", cwd:project, updatedAt:now
+            }] : []),
             {
               id: origin + ":" + originId + ":main",
               source: origin,

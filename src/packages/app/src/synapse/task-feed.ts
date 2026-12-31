@@ -7,6 +7,8 @@ import type { TaskData } from "./task-details";
 
 type Feed = { revision: number; counts: Record<string, number> | null };
 const help: Record<string, string> = {
+  AWAITING_RECEIVER:
+    "请将领取指令发到目标客户端的同目录对话。领取前不会发送任务正文。",
   WAITING_APPROVAL:
     "打开执行会话，核对工具和授权范围。若本轮已经结束，请先确认原任务状态，避免重复派发。",
   DELIVERY_UNCERTAIN:
@@ -86,7 +88,11 @@ export async function loadReceipts() {
             to: { ...t.executor, title: t.title },
             at: t.updated_at,
             pass: t.round + 1,
-            state: t.state,
+            state:
+              t.state === "DISPATCHED" &&
+              ["antigravity", "codex"].includes(t.executor.client)
+                ? "PREPARING_PROJECT"
+                : t.state,
             project: t.project,
             reason: t.error,
             task: t,

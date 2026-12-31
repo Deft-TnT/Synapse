@@ -103,6 +103,14 @@
   margin-top: 12px;
   line-height: 1.7;
 }
+.relay-destination {
+  margin-top: 9px;
+}
+.relay-destination .relay-guide {
+  margin-top: 6px;
+  color: var(--secondary);
+  font-size: 12px;
+}
 .relay footer {
   margin-top: 14px;
   padding-top: 14px;

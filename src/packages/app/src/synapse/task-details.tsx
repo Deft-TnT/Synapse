@@ -7,6 +7,8 @@ const states: Record<string, [string, string, number]> = {
   PLANNING: ["规划中", "neutral", 0],
   QUEUED: ["排队中", "waiting", 0],
   DISPATCHED: ["已派发", "running", 0],
+  AWAITING_RECEIVER: ["待指定对话领取", "waiting", 0],
+  PREPARING_PROJECT: ["正在核对项目", "running", 0],
   EXECUTING: ["执行中", "running", 1],
   RUNNING: ["运行中", "running", 1],
   RESULT_RECEIVED: ["开发完成", "running", 2],
@@ -99,6 +101,17 @@ export function CopyValue({
 
 type Model = { model?: string; effort?: string };
 export type TaskData = {
+  task?: string;
+  route?: string;
+  receiver_until?: number;
+  write_reserved?: boolean;
+  receipt?: {
+    session_id?: string;
+    route?: string;
+    project_id?: string;
+    project_scope?: string;
+    desktop_project_id?: string;
+  };
   started_at?: number | null;
   finished_at?: number | null;
   model_status: string;

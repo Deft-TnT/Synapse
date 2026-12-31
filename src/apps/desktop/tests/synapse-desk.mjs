@@ -55,6 +55,13 @@ export async function verifyInbox(page) {
   assert.equal(args.access, "read");
   assert.equal(args.review, false);
   assert.ok(!preview.includes("并发任务 A"));
+  await dialog.getByLabel("在指定对话接收").check();
+  const visible = await dialog.locator("pre").innerText();
+  const handoff = JSON.parse(visible.slice(visible.indexOf("{")));
+  assert.equal(handoff.delivery, "visible");
+  assert.equal(handoff.model, undefined);
+  assert.notEqual(handoff.message_id, args.message_id);
+  await dialog.getByText(/5 分钟内有效/).waitFor();
   await page.keyboard.press("Control+3");
   assert.ok(await dialog.isVisible());
   await page.keyboard.press("Escape");
@@ -117,9 +124,18 @@ export async function verifyDesktop(browser, url, snapshot) {
         if (cmd === "cached_snapshot") return { snapshot: data, error: null };
         if (cmd === "desktop_preferences")
           return { revision: 0, values: { theme: "dark" } };
-        if (cmd === "plugin:app|version") return "1.1.0";
+        if (cmd === "plugin:app|version") return "1.1.1";
+        if (cmd === "collaboration_auto_open_session") {
+          if (typeof args?.enabled === "boolean")
+            window.autoLaunch = args.enabled;
+          return !!window.autoLaunch;
+        }
         if (cmd === "client_launcher") return {};
         if (cmd === "collaboration_receipts") return [];
+        if (cmd === "collaboration_open_original") {
+          window.original = args;
+          return null;
+        }
         if (cmd === "native_request" && args.method === "session_detail") {
           window.usageRequest = args.params;
           return {
@@ -148,9 +164,22 @@ export async function verifyDesktop(browser, url, snapshot) {
           };
         }
         if (cmd === "synapse_task_feed")
-          return { revision: 4, counts: { WAITING_APPROVAL: 1, COMPLETED: 2 } };
+          return {
+            revision: 4,
+            counts: { WAITING_APPROVAL: 1, COMPLETED: 2, AWAITING_RECEIVER: 1 },
+          };
         if (cmd === "collaboration_tasks")
           return [
+            {
+              ...task,
+              task_id: "claim",
+              title: "指定对话验证",
+              updated_at: 50,
+              state: "AWAITING_RECEIVER",
+              route: "visible",
+              receiver_until: Date.now() + 290000,
+              executor: { client: "antigravity", sessionId: null },
+            },
             {
               ...task,
               task_id: "blocked",
@@ -171,6 +200,12 @@ export async function verifyDesktop(browser, url, snapshot) {
             {
               ...task,
               task_id: "second",
+              task: "检查同目录项目 token=fake_fixture",
+              receipt: {
+                route: "cli",
+                session_id: "worker",
+                project_id: "project-native",
+              },
               title: "第二轮",
               continued_from_task_id: "first",
               updated_at: 22,
@@ -226,6 +261,21 @@ export async function verifyDesktop(browser, url, snapshot) {
     const first = page.locator(".desk-row").first();
     await first.getByText("等待授权").waitFor();
     await first.getByText("上下文 87%").waitFor();
+    await button(page, "双端接力 核对部署").click();
+    const route = page.getByRole("dialog", { name: "双端接力" });
+    const automatic = route.getByLabel("派发后自动打开执行会话（全局设置）");
+    await route.getByText(/同目录的 Codex 项目/).waitFor();
+    await automatic.check();
+    await route.getByLabel("在指定对话接收").check();
+    assert.equal(await automatic.count(), 0);
+    await route.getByLabel("在指定对话接收").uncheck();
+    await route.locator(".relay-auto input:checked").waitFor();
+    await automatic.uncheck();
+    await page.keyboard.press("Escape");
+    await route.waitFor({ state: "hidden" });
+    console.log(
+      "PASS · project guard, Codex auto-open preference and explicit visible route",
+    );
     assert.equal(await page.evaluate(() => window.usageRequest), undefined);
     await first.getByRole("button", { name: "会话用量 核对部署" }).click();
     const metrics = page.getByRole("dialog", { name: "会话用量" });
@@ -268,16 +318,31 @@ export async function verifyDesktop(browser, url, snapshot) {
     await page.keyboard.press("Control+2");
     await page
       .locator(".task-badge")
-      .getByText("1", { exact: true })
-      .or(page.locator(".task-badge").filter({ hasText: "1" }))
+      .getByText("2", { exact: true })
+      .or(page.locator(".task-badge").filter({ hasText: "2" }))
       .waitFor();
-    await button(page, "待处理 1").click();
+    await button(page, "待处理 2").click();
+    await page
+      .locator(".receipt summary strong")
+      .filter({ hasText: "指定对话验证" })
+      .click();
+    await button(page, "复制领取指令").click();
+    const [instruction] = await page.evaluate(() => window.copied.splice(0));
+    assert.match(instruction, /accept_task/);
+    assert.match(instruction, /内置 MCP 工具目录.*submit_result/);
+    assert.deepEqual(JSON.parse(instruction.slice(instruction.indexOf("{"))), {
+      task_id: "claim",
+      project_path: "F:\\work\\project",
+    });
+    console.log(
+      "PASS · visible chat invitation carries only the task id and shared root",
+    );
     await page
       .locator(".receipt summary strong")
       .filter({ hasText: "等待工具权限" })
       .click();
     await page.locator(".next-step").filter({ hasText: "核对工具" }).waitFor();
-    assert.equal(await page.locator(".receipt").count(), 1);
+    assert.equal(await page.locator(".receipt").count(), 2);
     await button(page, "显示所有状态").click();
     assert.equal(await page.locator(".task-outcome").count(), 0);
     await page
@@ -294,6 +359,15 @@ export async function verifyDesktop(browser, url, snapshot) {
       "复核完成，两个客户端都可以续接。[REDACTED]",
     ]);
     const entry = page.locator(".receipt-line").filter({ has: outcome });
+    await entry.getByText("已核对项目").waitFor();
+    await entry.getByText("查看交接内容与会话编号").click();
+    await entry.getByText("project-native", { exact: true }).waitFor();
+    await button(entry, "反重力 · 打开原对话").click();
+    assert.deepEqual(await page.evaluate(() => window.original), {
+      taskId: "second",
+    });
+    await entry.getByText("已请求在终端打开原对话").waitFor();
+    await entry.getByText("检查同目录项目 [REDACTED]").waitFor();
     assert.equal(await entry.locator("pre").count(), 0);
     await entry.getByText("模型验证与审计记录").click();
     await entry.locator(".task-evidence pre").waitFor();

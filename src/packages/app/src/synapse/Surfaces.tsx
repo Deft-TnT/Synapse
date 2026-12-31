@@ -173,6 +173,7 @@ export function Strip({ p, s, open }: Props) {
 const outcomes: Record<string, string> = {
   RESULT_RECEIVED: "开发阶段完成",
   WAITING_APPROVAL: "协作等待授权",
+  AWAITING_RECEIVER: "打开协作任务，复制指定对话领取指令",
   REVISION_REQUIRED: "审计需要修改",
   COMPLETED: "整体协作完成",
   DELIVERY_UNCERTAIN: "交付待确认",

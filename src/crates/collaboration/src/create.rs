@@ -18,6 +18,7 @@ pub(super) fn create(tx: &Transaction<'_>, root: &Path, actor: &Value, p: &Value
     } else {
         Value::Null
     };
+    super::visible::validate(p, agent, &continuation)?;
     let id = Uuid::new_v4().to_string();
     let mut chain = json!([agent]);
     let mut final_owner = actor.clone();
@@ -44,7 +45,7 @@ pub(super) fn create(tx: &Transaction<'_>, root: &Path, actor: &Value, p: &Value
     } else {
         fallback_selection(p, &read_settings(tx, target)?, &continuation)
     };
-    let mut task = json!({"task_id":id,"parent_task_id":p["parent_task_id"],"continued_from_task_id":p["continue_task_id"],"resume_session_id":continuation["session"],"chain":chain,"final_owner":final_owner,
+    let mut task = json!({"task_id":id,"parent_task_id":p["parent_task_id"],"continued_from_task_id":p["continue_task_id"],"resume_session_id":continuation["session"],"resume_project_id":continuation["project_id"],"chain":chain,"final_owner":final_owner,
             "project":project,"origin":actor,"reviewer":p.get("bound_reviewer").unwrap_or(actor),"executor":{"client":target,"sessionId":null,"project":project},
             "task":required(p,"task")?,"acceptance":p["acceptance"],"title":p["title"],"requirement":p["requirement"],
             "access":p["access"].as_str().unwrap_or("write"),"route":p["route"],"baseline_snapshot":null,"created_at":now(),"wait_mode":p["wait_mode"],"review":p["review"].as_bool().unwrap_or(true),

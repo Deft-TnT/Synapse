@@ -8,6 +8,7 @@ pub(crate) mod agy;
 #[cfg(not(windows))]
 #[path = "collaboration/agy_unix.rs"]
 pub(crate) mod agy;
+pub(crate) mod original;
 
 pub(crate) fn directory(demo: bool) -> Result<PathBuf, String> {
     let mut r = agent_hud_runtime::local_tools_directory()?;

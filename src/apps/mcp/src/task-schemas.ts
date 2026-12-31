@@ -44,7 +44,9 @@ export const schemas = {
   get_agent_quota: z.object({ target: agent }),
   get_available_models: z.object({ target: agent }),
   get_default_model: z.object({ target: agent }),
+  accept_task: z.object({ task_id: taskId, project_path: str.max(32767) }),
   delegate_task: z.object({
+    delivery: z.enum(["auto", "visible"]).optional(),
     ...workspace,
     ...confirmation,
     message_id: str.max(128).optional(),

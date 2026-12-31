@@ -100,6 +100,27 @@ export default function App() {
   const open: Open = async (id, session) => {
     try {
       const target = typeof session === "string" ? session : session?.id;
+      if (
+        surface === "main" &&
+        isTauri() &&
+        target &&
+        id === "antigravity" &&
+        s?.mode !== "demo"
+      ) {
+        const row = s?.sessions.find(
+          (r) => r.id === target || r.id === "antigravity:" + target,
+        );
+        if (
+          row?.state === "idle" &&
+          (row.clientId === "antigravity-cli" ||
+            row.client === "CLI" ||
+            row.client === "CLI · exec")
+        ) {
+          await invoke("collaboration_open_original", { monitoredId: row.id });
+          navigationFeedback("已请求在终端打开反重力原对话");
+          return;
+        }
+      }
       const latest = s?.sessions.find(
         (r) => r.source === id && !!r.navigationTarget,
       );

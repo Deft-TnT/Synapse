@@ -12,6 +12,7 @@ import {
 import type { Snapshot } from "@agent-hud/protocol";
 import { agentName } from "./session-desk";
 import { Icon, type Open } from "./agent-icon";
+import { AutoOpenSession } from "./AutoOpenSession";
 import {
   lightModels,
   pair,
@@ -46,11 +47,12 @@ export function RelaySheet({
     [busy, load] = useState(false),
     [model, select] = useState("");
   const [missing, setMissing] = useState<string[]>([]);
+  const [visible, setVisible] = useState(!!target.visible);
   const [requestedLow, requireLow] = useState(false);
   const to = pair(target.source);
   const choices = catalog ? lightModels(catalog) : [];
   const payload = relayText(
-    target,
+    { ...target, visible },
     note,
     message,
     choices.find((m) => m.model === model),
@@ -172,48 +174,87 @@ export function RelaySheet({
           </button>
         ))}
       </div>
-      <div className="relay-model">
-        {choices.length ? (
-          <select
-            aria-label="本次交接模型"
-            value={model}
+      {!target.previous && (
+        <label className="relay-visible">
+          <input
+            type="checkbox"
+            checked={visible}
+            disabled={busy}
             onChange={(e) => {
-              select(e.target.value);
+              setVisible(e.target.checked);
+              select("");
+              setCatalog(undefined);
+              requireLow(false);
+              tell("");
               update(note);
             }}
-          >
-            <option value="">沿用交接设置</option>
-            {choices.map((m) => (
-              <option key={m.model} value={m.model}>
-                {m.model} · {m.effort}
-              </option>
-            ))}
-          </select>
-        ) : (
-          <>
-            {requestedLow ? (
-              <button
-                disabled={busy}
-                onClick={() => {
-                  requireLow(false);
-                  tell("");
-                  setMessage(crypto.randomUUID());
-                }}
-              >
-                改为沿用交接设置
-              </button>
-            ) : (
-              <small>模型沿用交接设置</small>
-            )}
-            {isTauri() && s?.mode !== "demo" && (
-              <button disabled={busy} onClick={lookup}>
-                <Zap size={13} />
-                {busy ? "正在查询…" : "选用低强度模型"}
-              </button>
-            )}
-          </>
-        )}
-      </div>
+          />
+          在指定对话接收
+        </label>
+      )}
+      {!visible && (
+        <div className="relay-destination">
+          {to === "codex" && isTauri() && s?.mode !== "demo" && (
+            <AutoOpenSession compact />
+          )}
+          <small className="relay-guide">
+            {to === "codex"
+              ? "先核对同目录的 Codex 项目。首次使用请在 Codex 确认文件夹。本轮结束后打开原对话，便于侧栏载入项目。"
+              : target.previous
+                ? "本轮将核对原会话的目录和项目。结束后可从协作任务打开原对话。"
+                : "自动派发会核对同一目录。agy 命令行对话可能不在反重力桌面显示。需要在桌面对话里执行时，请选择「在指定对话接收」。"}
+          </small>
+        </div>
+      )}
+      {visible ? (
+        <small className="relay-guide">
+          使用目标对话当前模型。发起后到「协作任务」复制领取指令，在同一目录的
+          {agentName(to)}对话里发送，5 分钟内有效。
+        </small>
+      ) : (
+        <div className="relay-model">
+          {choices.length ? (
+            <select
+              aria-label="本次交接模型"
+              value={model}
+              onChange={(e) => {
+                select(e.target.value);
+                update(note);
+              }}
+            >
+              <option value="">沿用交接设置</option>
+              {choices.map((m) => (
+                <option key={m.model} value={m.model}>
+                  {m.model} · {m.effort}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <>
+              {requestedLow ? (
+                <button
+                  disabled={busy}
+                  onClick={() => {
+                    requireLow(false);
+                    tell("");
+                    setMessage(crypto.randomUUID());
+                  }}
+                >
+                  改为沿用交接设置
+                </button>
+              ) : (
+                <small>模型沿用交接设置</small>
+              )}
+              {isTauri() && s?.mode !== "demo" && (
+                <button disabled={busy} onClick={lookup}>
+                  <Zap size={13} />
+                  {busy ? "正在查询…" : "选用低强度模型"}
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      )}
       {hint && <small role="status">{hint}</small>}
       {note.trim() && !payload && (
         <p role="alert">检测到疑似凭据，请删除敏感内容再复制。</p>

@@ -45,7 +45,8 @@ pub fn verified_executor_project(root: &Path, request: &Value) -> Result<String>
     let requested = required(request, "id")?;
     let project = required(&task, "project")?;
     let actor = &request["actor"];
-    if task["origin"]["client"] != agent
+    if task["state"] == "CANCELLED"
+        || task["origin"]["client"] != agent
         || !same(&task["origin"], actor)
         || !AGENTS.contains(&target)
         || task["executor"]["client"] != target

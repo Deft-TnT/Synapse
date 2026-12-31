@@ -1,3 +1,4 @@
+import { visibleRequest, visibleResponse } from "./visible-chat.ts";
 import { randomUUID } from "node:crypto";
 import {
   bare,
@@ -49,8 +50,15 @@ export async function delegate(
   }
   const [saved, previous] = await Promise.all([
     control("defaults", undefined, {}, p.target),
-    p.continue_task_id ? ctl("continuation", p) : {},
+    p.continue_task_id ? ctl("continuation", p) : ({} as Data),
   ]);
+  if (p.delivery === "visible" || previous.route === "visible") {
+    const request = visibleRequest(p, installed, previous);
+    const created = await ctl("create", { ...request, bound_reviewer: actor });
+    if (created.task.state === "QUEUED")
+      watchQueue(created.task.task_id, actor);
+    return visibleResponse(created.task, p.message_id);
+  }
   const defaults = handoffDefaults(p, saved, previous);
   const useClientDefault =
     p.target === "codex" && !defaults.model && !defaults.effort;

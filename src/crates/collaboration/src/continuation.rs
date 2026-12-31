@@ -32,7 +32,9 @@ pub(super) fn lookup(c: &Connection, actor: &Value, p: &Value) -> Result<Value> 
     let effort = previous["evidence"]["effort"]
         .as_str()
         .or(previous["model_request"]["effort"].as_str());
-    Ok(json!({"session":session,"model":model,"effort":effort}))
+    Ok(
+        json!({"session":session,"route":previous["receipt"]["route"],"project_id":previous["receipt"]["project_id"],"model":model,"effort":effort}),
+    )
 }
 
 pub(super) fn busy(c: &Connection, task: &Value) -> Result<bool> {
@@ -44,7 +46,7 @@ pub(super) fn busy(c: &Connection, task: &Value) -> Result<bool> {
         AND json_extract(body,'$.project')=?2
         AND json_extract(body,'$.executor.client')=?3
         AND (json_extract(body,'$.resume_session_id')=?4 OR json_extract(body,'$.executor.sessionId')=?4)
-        AND (json_extract(body,'$.state') IN ('DISPATCHED','EXECUTING','REVISING','WAITING_APPROVAL')
+        AND (json_extract(body,'$.state') IN ('DISPATCHED','AWAITING_RECEIVER','EXECUTING','REVISING','WAITING_APPROVAL')
         OR (json_extract(body,'$.state') IN ('DELIVERY_UNCERTAIN','PAUSED','CANCELLED')
             AND (json_extract(body,'$.write_reserved')=1
                 OR (json_extract(body,'$.report') IS NULL

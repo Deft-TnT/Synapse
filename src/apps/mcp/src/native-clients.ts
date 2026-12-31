@@ -2,7 +2,14 @@ import { trackTurn } from "./active-turns.ts";
 import { codexServer, openCodexThread } from "./codex-server.ts";
 import { canonical, directory } from "./binding.ts";
 import { isSynapseRegistration } from "./codex-approvals.ts";
-import { projectFor, nameThread } from "./codex-projects.ts";
+import {
+  attachUnassigned,
+  codexProject,
+  nameThread,
+  verifyAssignment,
+} from "./codex-projects.ts";
+import { DeliveryRefused } from "./delivery-errors.ts";
+import type { ProjectGate } from "./project-gate.ts";
 export { codexServer } from "./codex-server.ts";
 export { command, environment, program } from "./client-process.ts";
 
@@ -61,16 +68,20 @@ export async function codexStart(
   notify: (state: string, msg: string) => void,
   sandbox?: "read-only",
   title?: string,
+  gate: ProjectGate = {},
 ) {
   cwd = directory(cwd);
+  let sent = false;
   let threadId: string | undefined;
   let turnId: string | undefined;
   let registered = false;
   let denied = false;
   let completed: Data | undefined;
+  let closing = false;
   let release: (() => void) | undefined;
   const finish = () => {
-    if (!completed || !turnId || completed.id !== turnId) return;
+    if (!completed || !turnId || completed.id !== turnId || closing) return;
+    closing = true;
     if (completed.status === "failed")
       notify("FAILED", completed.error?.message || "Codex turn failed");
     else if (denied)
@@ -80,7 +91,13 @@ export async function codexStart(
       );
     else notify("PAUSED", "Codex 本轮已结束，等待结构化回传。");
     release?.();
-    void s.close(threadId);
+    // A desktop deep link can only attach after this app-server has released
+    // the native thread writer. Never open an interrupted or unconfirmed turn.
+    const canOpen = completed.status === "completed";
+    void s.close(threadId).then(
+      () => gate.codexReleased?.(canOpen),
+      () => gate.codexReleased?.(false),
+    );
   };
   const inThread = (p: Data | undefined) =>
     !!threadId &&
@@ -104,12 +121,12 @@ export async function codexStart(
       cfg?.config?.mcp_servers?.synapse,
       process.env.SYNAPSE_LAUNCHER,
     );
-    const projectId = resume ? undefined : await projectFor(s.call, cwd);
+    const project = await codexProject(s.call, cwd, gate);
     const data = await openCodexThread(s.call, resume, {
       cwd,
       ...(sandbox ? { sandbox } : {}),
       ...(resume ? { threadId: resume } : {}),
-      ...(projectId ? { projectId } : {}),
+      ...(!resume ? { projectId: project.id } : {}),
       ...(!resume && choice.model ? { model: choice.model } : {}),
       ...threadConfig(cfg, resume ? undefined : choice.effort),
     });
@@ -123,8 +140,6 @@ export async function codexStart(
       throw Error(
         "Codex resolved a different working directory before first input",
       );
-    if (projectId && data.thread.projectId !== projectId)
-      throw Error("Codex did not confirm the requested project assignment");
     if (
       (resume && data.thread.id !== resume) ||
       (!resume &&
@@ -139,7 +154,15 @@ export async function codexStart(
     const id: string = data.thread.id;
     if (!id) throw Error("Codex did not return a native thread");
     threadId = id;
+    let thread = data.thread;
+    if (resume && !thread.projectId) {
+      await gate.check?.();
+      thread = await attachUnassigned(s.call, thread, cwd, resume, project.id);
+    }
+    await verifyAssignment(thread, cwd, project);
     if (!resume && title) await nameThread(s.call, id, cwd, title);
+    await gate.check?.();
+    sent = true;
     const turn = await s.call("turn/start", {
       threadId: id,
       input: [{ type: "text", text, text_elements: [] }],
@@ -165,10 +188,16 @@ export async function codexStart(
         ? { accepted_model: acceptedModel }
         : {}),
       route: "app-server",
-      ...(projectId ? { project_id: projectId } : {}),
+      project_id: project.id,
+      project_scope: project.desktop ? "mapped" : "server",
+      ...(project.desktop ? { desktop_project_id: project.desktop.id } : {}),
     };
   } catch (e) {
     await s.close(threadId);
+    if (!sent && !(e instanceof DeliveryRefused))
+      throw new DeliveryRefused(
+        "无法确认 Codex 项目、会话或模型，未发送任务正文。请检查桌面项目与 CLI 版本。",
+      );
     throw e;
   }
 }

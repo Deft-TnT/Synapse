@@ -114,7 +114,7 @@ pub(super) fn read_settings(c: &Connection, agent: &str) -> Result<Value> {
         .unwrap_or(json!({"model":null,"effort":null,"repair_limit":0})))
 }
 pub(super) fn public_task(mut t: Value) -> Value {
-    if matches!(t["state"].as_str(), Some("DISPATCHED" | "REVISING")) {
+    if t["route"] != "visible" && matches!(t["state"].as_str(), Some("DISPATCHED" | "REVISING")) {
         t["dispatch_prompt"] = json!(super::scheduler::prompt(&t, t["state"] == "REVISING"));
     }
     if let Some(obj) = t.as_object_mut() {
@@ -126,6 +126,7 @@ pub(super) fn public_task(mut t: Value) -> Value {
 }
 pub fn rows(root: &Path) -> Result<Vec<Value>> {
     let c = db(root)?;
+    super::visible::expire_pending(&c)?;
     let mut q = c.prepare("SELECT body FROM tasks WHERE json_extract(body,'$.archived_at') IS NULL ORDER BY rowid DESC")?;
     let raw = q
         .query_map([], |r| r.get::<_, String>(0))?
@@ -196,7 +197,7 @@ pub fn activity(root: &Path, since: u64, cursor: i64, known: Option<i64>) -> Res
          WHERE e.seq>? AND e.at>=? AND
            (e.state IN ('RESULT_RECEIVED','COMPLETED','FAILED') OR
              (e.state IN ('DELIVERY_UNCERTAIN','PAUSED','QUOTA_EXHAUSTED','CLIENT_OFFLINE',
-                          'WAITING_APPROVAL','REVISION_REQUIRED')
+                          'WAITING_APPROVAL','AWAITING_RECEIVER','REVISION_REQUIRED')
               AND NOT EXISTS (SELECT 1 FROM events newer WHERE newer.task=e.task AND newer.seq>e.seq)))
          ORDER BY e.seq LIMIT 64",
     )?;
@@ -228,6 +229,7 @@ pub fn seen(root: &Path, agent: &str) -> Result<Option<i64>> {
         .optional()?)
 }
 pub(super) fn reconnect(c: &Connection, agent: &str) -> Result<Value> {
+    super::visible::expire_pending(c)?;
     c.execute(
         "INSERT OR REPLACE INTO connections VALUES(?,?)",
         params![agent, now()],

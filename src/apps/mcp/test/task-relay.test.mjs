@@ -1,3 +1,4 @@
+import { visibleHandoff } from "./fixtures/visible-handoff.mjs";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -49,6 +50,7 @@ for (const [origin, target] of [
       const env = {
         ...process.env,
         AGENTHUD_DATA_DIR: data,
+        CODEX_HOME: join(root, "codex-home"),
         SYNAPSE_TEST_FIXTURE: JSON.stringify({
           root,
           project,
@@ -137,6 +139,7 @@ for (const [origin, target] of [
       };
       const tools = (await sender.listTools()).tools;
       assert.deepEqual(tools.map((v) => v.name).sort(), [
+        ...(["codex", "antigravity"].includes(origin) ? ["accept_task"] : []),
         "await_task_result",
         "cancel_task",
         "delegate_task",
@@ -185,9 +188,7 @@ for (const [origin, target] of [
       );
       if (target === "codex") {
         const log = readFileSync(join(root, "native.log"), "utf8");
-        if (origin === "antigravity")
-          assert.match(log, /auto-open codex-1 refused/);
-        else assert.doesNotMatch(log, /auto-open/);
+        assert.doesNotMatch(log, /auto-open/);
         assert.match(
           readFileSync(join(root, "native.log"), "utf8"),
           /project\/create\s+thread\/start\s+thread\/name\/set\s+turn\/start\s+shell denied\s+submit_result approved/,
@@ -237,6 +238,24 @@ for (const [origin, target] of [
       if (target === "codex") {
         assert.equal(resumed.task.state, "REVIEWING");
         assert.equal(resumed.task.scoped_diff.files[0].path, "delta");
+        const record = () => readFileSync(join(root, "native.log"), "utf8");
+        for (let i = 0; i < 100; i++) {
+          const log = record();
+          if (
+            log.includes("released codex-1") &&
+            (origin !== "antigravity" || log.includes("auto-open codex-1"))
+          )
+            break;
+          await sleep(50);
+        }
+        assert.match(record(), /released codex-1/);
+        if (origin === "antigravity") {
+          assert.match(
+            record(),
+            /released codex-1[\s\S]+auto-open codex-1 refused/,
+          );
+          assert.equal(record().split("auto-open codex-1").length, 2);
+        } else assert.doesNotMatch(record(), /auto-open/);
       } else {
         assert.equal(resumed.task.state, "COMPLETED");
         assert.equal(resumed.task.scoped_diff.files.length, 0);
@@ -297,6 +316,8 @@ for (const [origin, target] of [
           "CANCELLED",
         );
       }
+      if (origin === "antigravity")
+        await visibleHandoff({ call, sender, receiver, root, project, report });
     },
   );
 }

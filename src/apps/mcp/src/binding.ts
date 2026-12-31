@@ -241,9 +241,14 @@ export async function waitSegment(
     );
     if (
       task &&
-      !["PLANNING", "QUEUED", "DISPATCHED", "EXECUTING", "REVISING"].includes(
-        task.state,
-      ) &&
+      ![
+        "PLANNING",
+        "QUEUED",
+        "DISPATCHED",
+        "AWAITING_RECEIVER",
+        "EXECUTING",
+        "REVISING",
+      ].includes(task.state) &&
       !task.waiting_for_reviewer
     )
       return { status: task.state, task };

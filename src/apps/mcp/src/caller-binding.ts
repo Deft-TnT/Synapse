@@ -1,3 +1,9 @@
+import {
+  codexChatRoot,
+  codexSenderRoots,
+  receiveInProject,
+} from "./visible-chat.ts";
+import { desktopChatRoots } from "./agy-projects.ts";
 import { setTimeout as sleep } from "node:timers/promises";
 import { randomUUID } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/server";
@@ -12,7 +18,11 @@ type Continuation = {
   lastUsed: number;
 };
 
-export function connectionBinding(server: McpServer, client: string) {
+export function connectionBinding(
+  server: McpServer,
+  client: string,
+  readCodex = codexChatRoot,
+) {
   const connection = randomUUID();
   const continuations = new Map<string, Continuation>();
   const candidates = new Map<string, number>();
@@ -28,7 +38,7 @@ export function connectionBinding(server: McpServer, client: string) {
       if (entry < now) candidates.delete(id);
     for (const [id, entry] of continuations)
       if (entry.lastUsed < now - 7 * 86400000) continuations.delete(id);
-    const roots = server.server.getClientCapabilities()?.roots
+    let roots = server.server.getClientCapabilities()?.roots
       ? (
           await server.server
             .listRoots({}, { timeout: 2500 })
@@ -46,8 +56,47 @@ export function connectionBinding(server: McpServer, client: string) {
     if (named && named.client !== client)
       throw Error("宿主会话与已注册的客户端不匹配");
     const exact = named?.sessionId && bare(client, named.sessionId);
+    if (
+      client === "antigravity" &&
+      exact &&
+      ["delegate_task", "list_sessions", "accept_task"].includes(name)
+    )
+      roots = await desktopChatRoots(exact, roots);
+    if (
+      client === "codex" &&
+      exact &&
+      ["delegate_task", "list_sessions", "accept_task"].includes(name) &&
+      (/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(exact) ||
+        (!roots.length && !p.project_path))
+    ) {
+      // A project_path is only a hint. An unindexed native thread can
+      // still prove that this hint points to another directory.
+      const host = workspaceRoots(roots);
+      const actual = await codexSenderRoots(
+        exact,
+        snapshot.sessions,
+        process.cwd(),
+        readCodex,
+        host,
+      );
+      if (host.size && ![...workspaceRoots(actual)].every((p) => host.has(p)))
+        throw Error("Codex 原会话目录与 MCP 工作区不一致，请核对当前项目。");
+      roots = actual;
+    }
     const known = continuations.get(p.task_id);
     const scoped = workspaceRoots(roots);
+    if (name === "accept_task")
+      return {
+        actor: await receiveInProject(
+          client,
+          exact,
+          p.project_path,
+          scoped,
+          snapshot.sessions,
+          process.cwd(),
+        ),
+        nativeId: exact,
+      };
     const matchesSession =
       !exact || !known?.nativeId || exact === known.nativeId;
     // A shared relay does not identify its caller. Without a token, reuse
@@ -118,7 +167,10 @@ export function connectionBinding(server: McpServer, client: string) {
     )
       throw Error("请先获取候选会话");
     const initial =
-      (name === "delegate_task" && p.wait_mode === "await") ||
+      (name === "delegate_task" &&
+        (p.wait_mode === "await" ||
+          (p.wait_mode === "auto" &&
+            ["antigravity", "codex"].includes(client)))) ||
       name === "list_sessions";
     const result = bind(
       client,

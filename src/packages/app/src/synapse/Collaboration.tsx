@@ -8,6 +8,11 @@ import { isPair, localFolder, pair, type Relay } from "./relay";
 import { RelaySheet } from "./RelaySheet";
 import { summary } from "./privacy";
 import { loadReceipts, nextStep, type Receipt, type Party } from "./task-feed";
+import {
+  ProjectLabel,
+  ProjectConversation,
+  OpenExecutor,
+} from "./ProjectConversation";
 import { TaskDetails, TaskStatus, taskLabel } from "./task-details";
 
 function ReceiptGroup({
@@ -66,6 +71,20 @@ export function Collaboration({
       live = false;
     };
   }, [revision, active, sequence]);
+  useEffect(() => {
+    if (!active) return;
+    const until = Math.min(
+      ...rows
+        .filter((r) => r.state === "AWAITING_RECEIVER")
+        .map((r) => r.task?.receiver_until ?? Infinity),
+    );
+    if (!Number.isFinite(until)) return;
+    const timer = window.setTimeout(
+      () => refresh((n) => n + 1),
+      Math.max(1000, until - Date.now() + 100),
+    );
+    return () => clearTimeout(timer);
+  }, [active, rows]);
   const archive = async () => {
     setClearing(true);
     try {
@@ -201,6 +220,7 @@ export function Collaboration({
             key={id}
             heading={
               <>
+                <ProjectLabel path={items[0].project} />
                 <strong>
                   {summary(items[0].to.title) || name(items[0].to.client)}
                 </strong>{" "}
@@ -233,12 +253,11 @@ export function Collaboration({
                           {name(r.from.client)}
                         </button>
                         <ArrowRight size={14} />
-                        <button
-                          disabled={!r.to.sessionId}
-                          onClick={() => open(r.to.client, r.to.sessionId)}
-                        >
-                          {name(r.to.client)}
-                        </button>
+                        <OpenExecutor
+                          r={r}
+                          label={name(r.to.client)}
+                          open={open}
+                        />
                         {r.task &&
                           !continued.has(r.id) &&
                           r.state === "COMPLETED" &&
@@ -254,6 +273,7 @@ export function Collaboration({
                                     session: r.from.sessionId,
                                     path: r.project,
                                     previous: r.id,
+                                    visible: r.task?.route === "visible",
                                   });
                               }}
                             >
@@ -262,6 +282,7 @@ export function Collaboration({
                           )}
                       </div>
                       {items.length > 1 && <p>{summary(r.to.title)}</p>}
+                      <ProjectConversation r={r} />
                       {r.reason && <p>{summary(r.reason)}</p>}
                       {nextStep(r.state) && (
                         <p className="next-step">{nextStep(r.state)}</p>

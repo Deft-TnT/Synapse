@@ -108,11 +108,11 @@ test("headless approval is a one-off for an exact Synapse return tool and active
     false,
   );
 });
-test("legacy Codex projects fall back to a titled thread when the project RPC is missing", async () => {
+test("legacy Codex refuses ungrouped threads when project registration is unavailable", async () => {
   const missing = async () => {
     throw new CodexRpcError({ code: -32601, message: "Method not found" });
   };
-  assert.equal(await projectFor(missing, process.cwd()), undefined);
+  await assert.rejects(projectFor(missing, process.cwd()), /不支持项目登记/);
   let title;
   await nameThread(
     async (method, p) => {

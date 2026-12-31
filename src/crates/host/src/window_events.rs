@@ -2,7 +2,7 @@
 //! theme, gains focus or resizes.
 use tauri::{Manager, Window, WindowEvent};
 
-use crate::{activity, auxiliary, coordinator, shell, web_sign_in};
+use crate::{activity, auxiliary, coordinator, hud, inspect, screens, shell, web_sign_in, Service};
 
 pub(crate) fn handle(window: &Window, event: &WindowEvent) {
     if let WindowEvent::CloseRequested { api, .. } = event {
@@ -38,5 +38,31 @@ pub(crate) fn handle(window: &Window, event: &WindowEvent) {
         coordinator::appearance_changed(window.app_handle(), *theme == tauri::Theme::Light);
     } else if matches!(event, WindowEvent::Focused(_) | WindowEvent::Resized(_)) {
         activity::notify(window.app_handle(), window.label());
+    }
+}
+
+pub(crate) fn run(app: &tauri::AppHandle, event: tauri::RunEvent) {
+    // The app lives in the menu bar: closing its last window does not quit it.
+    if let tauri::RunEvent::ExitRequested {
+        code: None, api, ..
+    } = &event
+    {
+        api.prevent_exit();
+    }
+    if matches!(event, tauri::RunEvent::Exit) {
+        coordinator::stop(app);
+        if !agent_hud_runtime::product::selected() {
+            screens::shutdown(app);
+            inspect::shutdown(app);
+        }
+        if let Some(service) = app.try_state::<Service>() {
+            service.stop();
+        }
+        if let Some(windows) = app.try_state::<hud::HudWindows>() {
+            windows.stop();
+        }
+    }
+    if shell::reopened(&event) {
+        auxiliary::show(app);
     }
 }

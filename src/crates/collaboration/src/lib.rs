@@ -4,10 +4,12 @@ mod create;
 pub mod dispatch;
 pub mod install;
 pub mod privacy;
+pub mod reopen;
 mod result;
 mod scheduler;
 pub mod skills;
 mod store;
+mod visible;
 use rusqlite::TransactionBehavior;
 use serde_json::{json, Value};
 use std::path::Path;
@@ -41,6 +43,9 @@ pub fn operate(root: &Path, request: &Value) -> Result<Value> {
     privacy::local(root, &mut safe);
     let p = &safe;
     let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if action == "accept_visible" {
+        return visible::accept(tx, root, actor, p);
+    }
     if action == "continuation" {
         return continuation::lookup(&tx, actor, p);
     }
@@ -74,8 +79,13 @@ pub fn operate(root: &Path, request: &Value) -> Result<Value> {
                 t["error"] = json!("Bound session unavailable; no delivery attempted");
                 "CLIENT_OFFLINE"
             }
+            "status" if visible::expired(&t) => {
+                t["error"] = json!("指定对话在 5 分钟内未领取，未启动后台对话。");
+                "FAILED"
+            }
             "status"
                 if state == "DISPATCHED"
+                    && t["route"] != "visible"
                     && now() - t["updated_at"].as_i64().unwrap_or_default() > 180000 =>
             {
                 t["error"] =
@@ -87,6 +97,7 @@ pub fn operate(root: &Path, request: &Value) -> Result<Value> {
             }
             "accepted"
                 if owner
+                    && t["route"] != "visible"
                     && (state == "DISPATCHED"
                         || (state == "DELIVERY_UNCERTAIN"
                             && t["executor"]["sessionId"].is_null()

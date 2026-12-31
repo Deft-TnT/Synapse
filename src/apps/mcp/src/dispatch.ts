@@ -1,3 +1,5 @@
+import { serviceProject } from "./agy-projects.ts";
+import type { ProjectGate } from "./project-gate.ts";
 import { bare } from "./binding.ts";
 import {
   cliStart,
@@ -17,9 +19,10 @@ export async function dispatch(
   route: string,
   host: (name: string, args: Data) => Promise<Data>,
   notify: (s: string, m: string) => void,
-  native = { cliStart, codexStart, conversation },
+  native = { cliStart, codexStart, conversation, serviceProject },
   readOnly = false,
   resume?: string,
+  gate: ProjectGate = {},
 ) {
   let receipt: Data;
   if (target === "codex")
@@ -31,14 +34,17 @@ export async function dispatch(
       notify,
       readOnly ? "read-only" : undefined,
       title,
+      gate,
     );
   else if (target === "antigravity" && route === "service") {
     if (resume)
       throw new DeliveryRefused(
         "Antigravity 此授权入口暂不支持续接，请使用 agy CLI",
       );
+    const projectId = native.serviceProject(project);
+    await gate.check?.();
     const data = await native.conversation("CreateConversation", {
-      projectId: process.env.ANTIGRAVITY_PROJECT_ID,
+      projectId,
       title,
       prompt: [{ text }],
       tags: ["synapse", id],
@@ -47,6 +53,8 @@ export async function dispatch(
     receipt = {
       session_id: data.conversation?.id,
       route: "ConversationService",
+      project_id: projectId,
+      project_scope: "desktop",
     };
   } else if (target === "deepseek") {
     const data = await host("synapse_start_deepseek", { task_id: id });
@@ -65,6 +73,7 @@ export async function dispatch(
       choice,
       resume,
       notify,
+      gate,
     );
   if (!receipt.session_id) throw Error("Missing native session receipt");
   const session = bare(target, receipt.session_id);

@@ -1,3 +1,4 @@
+import { gateFor } from "./project-gate.ts";
 import { codexStart, cliStart, type Data } from "./native-clients.ts";
 import { deliveryFault } from "./delivery-errors.ts";
 export async function review(
@@ -85,6 +86,9 @@ export async function sendRevision(
               selected,
               t.executor.sessionId,
               notify,
+              undefined,
+              undefined,
+              gateFor(t, ctl),
             )
           : await cliStart(
               t.executor.client,
@@ -93,6 +97,7 @@ export async function sendRevision(
               selected,
               t.executor.sessionId,
               notify,
+              gateFor(t, ctl),
             );
       await ctl("rebound", { task_id: t.task_id, receipt });
     } else await send(t.executor, text);

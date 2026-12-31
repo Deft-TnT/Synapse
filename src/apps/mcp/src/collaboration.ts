@@ -38,6 +38,7 @@ export function registerCollaboration(server: McpServer) {
     get_agent_quota: "Read current quota.",
     get_available_models: "List models and efforts.",
     get_default_model: "Read model defaults.",
+    accept_task: "Accept an explicit read-only handoff in this project chat.",
     delegate_task: "Delegate or continue a task; reuse message_id on retry.",
     await_task_result: "Wait one segment; repeat on RUNNING.",
     get_task_status: "Read a bound task.",
@@ -48,6 +49,8 @@ export function registerCollaboration(server: McpServer) {
     report_blocker: "Record a blocker.",
   };
   for (const [name, schema] of Object.entries(schemas)) {
+    if (name === "accept_task" && !["codex", "antigravity"].includes(installed))
+      continue;
     server.registerTool(
       name,
       {
@@ -190,6 +193,10 @@ export function registerCollaboration(server: McpServer) {
               if (v.delivered !== true || v.reason)
                 throw Error(v.reason || "Native delivery uncertain");
             };
+            if (name === "accept_task") {
+              const result = await ctl("accept_visible", p);
+              return binding.continuation(result, actor, bound.nativeId);
+            }
             if (name === "delegate_task") {
               const result = (await delegate(
                 p,
@@ -226,12 +233,15 @@ export function registerCollaboration(server: McpServer) {
             }
             if (name === "cancel_task") {
               const cancelled = await ctl("cancel", p);
-              const native = cancelled.duplicate
-                ? "Already cancelled"
-                : await interruptOwned(
-                    cancelled.task.executor.client,
-                    cancelled.task.executor.sessionId,
-                  );
+              const native =
+                cancelled.task?.route === "visible"
+                  ? "只取消交接，未中断已打开的用户会话"
+                  : cancelled.duplicate
+                    ? "Already cancelled"
+                    : await interruptOwned(
+                        cancelled.task.executor.client,
+                        cancelled.task.executor.sessionId,
+                      );
               return { ...cancelled, native };
             }
             if (name === "report_blocker") return ctl("fault", p);

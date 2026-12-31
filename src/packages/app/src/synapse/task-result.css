@@ -75,3 +75,81 @@
   white-space: pre-wrap;
   user-select: text;
 }
+.receipt summary .task-folder,
+.receipt summary .task-folder span {
+  float: none;
+}
+.task-folder {
+  display: inline-flex;
+  max-width: min(34%, 20ch);
+  gap: 5px;
+  align-items: center;
+  margin-right: 10px;
+  color: var(--secondary);
+  font-size: 12px;
+  vertical-align: middle;
+}
+.task-folder span,
+.task-project code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-folder svg,
+.task-project svg {
+  flex-shrink: 0;
+}
+.task-project {
+  color: var(--secondary);
+  border-inline-start: 2px solid var(--line);
+  padding-inline-start: 11px;
+  margin: 10px 0;
+  font-size: 12px;
+}
+.task-project div {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 4px 0;
+}
+.task-project code {
+  max-width: 100%;
+  color: var(--text);
+  user-select: text;
+}
+.receipt .task-project p {
+  font-size: 12px;
+  line-height: 1.6;
+  margin: 4px 0;
+}
+.task-project summary {
+  cursor: pointer;
+  padding: 4px 0;
+}
+.task-project button {
+  font-size: inherit;
+  padding: 3px 8px;
+}
+.task-project .task-request {
+  color: var(--text);
+  white-space: pre-wrap;
+  user-select: text;
+  max-height: 11em;
+  overflow: auto;
+}
+.relay-visible {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  cursor: pointer;
+}
+.relay-visible input {
+  margin: 0;
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent);
+}
+.task-project .task-receiver {
+  color: var(--attention-ink);
+}

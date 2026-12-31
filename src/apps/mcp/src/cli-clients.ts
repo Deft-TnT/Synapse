@@ -1,3 +1,6 @@
+import { prepareAgy } from "./agy-projects.ts";
+import { withRegistration, type ProjectGate } from "./project-gate.ts";
+import { directory } from "./binding.ts";
 import { trackTurn } from "./active-turns.ts";
 import { AgyRefused, agyReceipt, agyNotice } from "./agy.ts";
 import { checkedAgy } from "./client-process.ts";
@@ -40,7 +43,9 @@ export async function cliStart(
   choice: Data,
   resume?: string,
   notify?: (state: string, msg: string) => void,
+  gate: ProjectGate = {},
 ) {
+  cwd = directory(cwd);
   const id = resume ?? randomUUID(),
     args = cliArguments(agent, choice, id, !!resume);
   const exe =
@@ -49,13 +54,31 @@ export async function cliStart(
           throw new AgyRefused(agyNotice(e));
         })
       : program(agent);
-  const child = spawn(exe, args, {
-    cwd,
-    env: environment(agent),
-    windowsHide: true,
-    stdio: ["pipe", "pipe", "pipe"],
-  });
-  return receiveInit(child, agent, cwd, text, choice, id, !!resume, notify);
+  const start = (project?: Awaited<ReturnType<typeof prepareAgy>>) => {
+    const child = spawn(exe, [...args, ...(project?.args ?? [])], {
+      cwd,
+      env: environment(agent),
+      windowsHide: true,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    return receiveInit(
+      child,
+      agent,
+      cwd,
+      text,
+      choice,
+      id,
+      !!resume,
+      notify,
+      project?.confirm,
+    );
+  };
+  return agent === "antigravity"
+    ? withRegistration(agent, cwd, async () => {
+        await gate.check?.();
+        return start(await prepareAgy(cwd, resume, gate));
+      })
+    : start();
 }
 
 export function receiveInit(
@@ -67,16 +90,25 @@ export function receiveInit(
   id: string,
   resume: boolean,
   notify?: (state: string, msg: string) => void,
+  confirm?: (session: string, init: Data) => Promise<Data>,
 ) {
   child.stdin.on("error", () => {});
   if (agent === "claude") child.stdin.end(text);
   return new Promise<Data>((resolve, reject) => {
-    let bound = false;
+    let bound = false,
+      checking = false,
+      projectWarning = false;
     let ended = false,
       blocked = false;
     // Only a flag survives. Diagnostics can include prompt text or credentials.
     createInterface({ input: child.stderr }).on("line", (line) => {
       if (agent === "antigravity" && agyPermissionDenied(line)) blocked = true;
+      if (
+        /project.{0,240}(not found|invalid|failed)|failed to (?:load|create|open) project/i.test(
+          line,
+        )
+      )
+        projectWarning = true;
     });
     const fail = (e: Error) => {
       if (ended) return;
@@ -124,7 +156,7 @@ export function receiveInit(
           "客户端已结束本轮，尚未收到结构化回传。请检查原会话与 Synapse MCP 的回传权限。",
         );
     });
-    createInterface({ input: child.stdout }).on("line", (line) => {
+    createInterface({ input: child.stdout }).on("line", async (line) => {
       let m;
       try {
         m = JSON.parse(line);
@@ -133,6 +165,7 @@ export function receiveInit(
       }
       if (
         ended ||
+        checking ||
         bound ||
         !m ||
         !(agent === "antigravity"
@@ -140,6 +173,7 @@ export function receiveInit(
           : m.type === "system" && m.subtype === "init")
       )
         return;
+      checking = true;
       const actual =
         agent === "antigravity"
           ? (m.conversation_id ?? m.session_id)
@@ -163,11 +197,20 @@ export function receiveInit(
           agent === "antigravity"
             ? agyReceipt(m.init, cwd, choice)
             : { accepted_model: m.model };
+        if (confirm) {
+          const project = await confirm(actual, m.init);
+          if (ended) return;
+          if (projectWarning)
+            throw new AgyRefused("反重力未接受指定项目，任务正文未发送。");
+          Object.assign(receipt, project);
+        }
       } catch (error) {
         child.kill();
         fail(
           new AgyRefused(
-            error instanceof Error ? error.message : "反重力未确认任务目录。",
+            error instanceof AgyRefused || (!confirm && error instanceof Error)
+              ? error.message
+              : "反重力未确认任务目录或任务已取消，本轮未发送正文。",
           ),
         );
         return;
