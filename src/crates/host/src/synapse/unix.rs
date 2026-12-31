@@ -22,3 +22,7 @@ pub(crate) fn launch(_: &std::path::Path) -> Result<bool, String> {
     Ok(false)
 }
 pub(crate) fn hide_console(_: &mut std::process::Command) {}
+
+pub(crate) fn may_show_notice_details() -> bool {
+    true
+}

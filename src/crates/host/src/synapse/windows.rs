@@ -113,6 +113,78 @@ fn loopback_proxy(raw: &str) -> Option<String> {
         .then(|| format!("http://{server}:{port}"))
 }
 
+// Query just this desktop session when there are notifications to protect.
+// Do not open another session, subscribe to input, or cache account details.
+pub(crate) fn may_show_notice_details() -> bool {
+    use windows::core::PWSTR;
+    use windows::Win32::System::RemoteDesktop::{
+        WTSFreeMemory, WTSQuerySessionInformationW, WTSSessionInfoEx, WTSINFOEXW,
+        WTS_CURRENT_SESSION,
+    };
+    let mut ptr = PWSTR::null();
+    let mut len = 0;
+    // SAFETY: WTS returns its own buffer on success. No reference to it
+    // outlives this call. Release it even if the level or length is unknown.
+    let result = unsafe {
+        WTSQuerySessionInformationW(
+            None,
+            WTS_CURRENT_SESSION,
+            WTSSessionInfoEx,
+            &mut ptr,
+            &mut len,
+        )
+    };
+    if result.is_err() || ptr.is_null() {
+        return false;
+    }
+    let info = ptr.0.cast::<WTSINFOEXW>();
+    let visible = len as usize >= std::mem::size_of::<WTSINFOEXW>()
+        && info.is_aligned()
+        && unlocked(unsafe { &*info });
+    unsafe {
+        WTSFreeMemory(ptr.0.cast());
+    }
+    visible
+}
+
+fn unlocked(info: &windows::Win32::System::RemoteDesktop::WTSINFOEXW) -> bool {
+    use windows::Win32::System::RemoteDesktop::{WTSActive, WTS_SESSIONSTATE_UNLOCK};
+    if info.Level != 1 {
+        return false;
+    }
+    // SAFETY: Level 1 identifies the active union member. The supported
+    // Windows 10/11 session reports an explicit unlock flag.
+    let session = unsafe { &info.Data.WTSInfoExLevel1 };
+    session.SessionState == WTSActive && session.SessionFlags as u32 == WTS_SESSIONSTATE_UNLOCK
+}
+
+#[test]
+fn notice_details_require_an_explicitly_unlocked_active_session() {
+    use windows::Win32::System::RemoteDesktop::{
+        WTSActive, WTSDisconnected, WTSINFOEXW, WTSINFOEX_LEVEL1_W, WTSINFOEX_LEVEL_W,
+        WTS_SESSIONSTATE_LOCK, WTS_SESSIONSTATE_UNKNOWN, WTS_SESSIONSTATE_UNLOCK,
+    };
+    for (level, state, flags, expected) in [
+        (1, WTSActive, WTS_SESSIONSTATE_UNLOCK, true),
+        (1, WTSActive, WTS_SESSIONSTATE_LOCK, false),
+        (1, WTSActive, WTS_SESSIONSTATE_UNKNOWN, false),
+        (1, WTSDisconnected, WTS_SESSIONSTATE_UNLOCK, false),
+        (2, WTSActive, WTS_SESSIONSTATE_UNLOCK, false),
+    ] {
+        let info = WTSINFOEXW {
+            Level: level,
+            Data: WTSINFOEX_LEVEL_W {
+                WTSInfoExLevel1: WTSINFOEX_LEVEL1_W {
+                    SessionState: state,
+                    SessionFlags: flags as i32,
+                    ..Default::default()
+                },
+            },
+        };
+        assert_eq!(unlocked(&info), expected);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

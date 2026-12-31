@@ -88,6 +88,7 @@ export function Notice({ p, s, open }: Props) {
     return () => clearTimeout(id);
   }, [item, p.timeout, next]);
   if (!item) return null;
+  const privateNotice = p.privateNotices || item.hideDetails;
   return (
     <article className="notice">
       <header>
@@ -107,11 +108,9 @@ export function Notice({ p, s, open }: Props) {
         </button>
       </header>
       <strong>
-        {p.privateNotices
-          ? "任务状态已更新"
-          : sessionTitle(item.title) || unknown}
+        {privateNotice ? "任务状态已更新" : sessionTitle(item.title) || unknown}
       </strong>
-      {!p.privateNotices && (
+      {!privateNotice && (
         <small className="mono">{summary(item.project)}</small>
       )}
       <div className="notice-foot">

@@ -233,7 +233,7 @@ export function resetText(q: Snapshot["quotas"][number], now: number) {
 export type Completion = Pick<
   IslandEvent,
   "id" | "source" | "sessionId" | "turnId" | "at" | "startedAt" | "title"
-> & { outcome: string; project: string };
+> & { outcome: string; project?: string; hideDetails?: boolean };
 export function completions(s: Snapshot): Completion[] {
   const batch = new Map<string, Completion>();
   const add = (row: Completion) => {

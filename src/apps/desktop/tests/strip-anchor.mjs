@@ -121,7 +121,79 @@ export async function verifyAnchor(browser, url, snapshot) {
       await ctx.close();
     }
   }
+  await verifyHiddenNotice(browser, url);
   console.log(
     "PASS · Chromium top-left and bottom-right anchors, dark 150% DPI, one host resize, Escape",
   );
+}
+
+// Simulate only the Tauri envelope. Even a stale payload with title and
+// project present must not render either field once the lock flag is set.
+async function verifyHiddenNotice(browser, url) {
+  const page = await browser.newPage({ viewport: { width: 344, height: 160 } });
+  try {
+    page.setDefaultTimeout(6000);
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.addInitScript(() => {
+      const win = { label: "notice" };
+      let serial = 0;
+      let next = false;
+      const row = {
+        source: "codex",
+        sessionId: "mock",
+        title: "仅本机的任务名",
+        project: "F:/example-only",
+        at: new Date().toISOString(),
+      };
+      globalThis.isTauri = true;
+      window.__TAURI_INTERNALS__ = {
+        metadata: { currentWindow: win, currentWebview: win },
+        transformCallback: () => ++serial,
+        invoke: async (name, args) => {
+          if (name === "startup_mode") return { demo: true };
+          if (name === "desktop_preferences")
+            return {
+              revision: 1,
+              values: { privateNotices: false, timeout: 30 },
+            };
+          if (name === "synapse_notice") {
+            if (args?.dismiss === "masked") next = true;
+            if (args?.dismiss === "normal") return null;
+            return next
+              ? { ...row, id: "normal", outcome: "COMPLETED" }
+              : {
+                  ...row,
+                  id: "masked",
+                  outcome: "WAITING_APPROVAL",
+                  hideDetails: true,
+                };
+          }
+          if (name === "window_activity") return { active: true };
+          if (name === "client_launcher") return {};
+          return null;
+        },
+      };
+    });
+    await page.goto(url + "/?surface=notice");
+    const notice = page.locator(".notice");
+    await notice.getByText("协作等待授权").waitFor();
+    assert.equal(await notice.locator("strong").innerText(), "任务状态已更新");
+    assert.doesNotMatch(await notice.innerText(), /仅本机|example-only/);
+    assert.equal(
+      await notice.getByRole("button", { name: /查看会话/ }).isEnabled(),
+      true,
+    );
+    await notice.getByLabel("关闭通知").click();
+    await notice.getByText("仅本机的任务名").waitFor();
+    assert.match(await notice.innerText(), /example-only/);
+    await notice.getByLabel("关闭通知").click();
+    await notice.waitFor({ state: "detached" });
+    assert.deepEqual(errors, []);
+    console.log(
+      "PASS · locked session masks queued notices and preserves status, session navigation and later unlocked notifications",
+    );
+  } finally {
+    await page.close();
+  }
 }

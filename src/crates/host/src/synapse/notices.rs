@@ -1,4 +1,5 @@
 pub(crate) mod feed;
+mod privacy;
 use super::{surfaces, DesktopPrefs};
 use serde_json::{json, Value};
 use std::{
@@ -58,7 +59,7 @@ pub(crate) fn observe(app: &tauri::AppHandle, snapshot: &Value, changed: bool) {
         return;
     };
     let mut queue = state.queue.lock().unwrap_or_else(|e| e.into_inner());
-    let was_empty = queue.items.is_empty();
+    let before = queue.items.len();
     let on = enabled(app);
     let quiet = app
         .state::<DesktopPrefs>()
@@ -76,10 +77,10 @@ pub(crate) fn observe(app: &tauri::AppHandle, snapshot: &Value, changed: bool) {
             }
         }
     }
-    if queue
+    let check = queue
         .checked
-        .is_none_or(|last| last.elapsed() >= Duration::from_secs(1))
-    {
+        .is_none_or(|last| last.elapsed() >= Duration::from_secs(1));
+    if check {
         queue.checked = Some(Instant::now());
         if let Ok(root) = crate::collaboration::directory(app.state::<crate::AppState>().demo) {
             for row in queue.feed.read(app, &root, state.boot as u64) {
@@ -100,7 +101,10 @@ pub(crate) fn observe(app: &tauri::AppHandle, snapshot: &Value, changed: bool) {
             }
         }
     }
-    if !queue.items.is_empty() && (was_empty || app.get_webview_window("notice").is_none()) {
+    let redacted = (check || before != queue.items.len()) && privacy::protect(&mut queue);
+    if !queue.items.is_empty()
+        && (before == 0 || redacted || app.get_webview_window("notice").is_none())
+    {
         queue.empty_at = None;
         drop(queue);
         reconcile_async(app);
@@ -260,6 +264,7 @@ pub(crate) fn synapse_notice(
             }
         }
     }
+    privacy::protect(&mut queue);
     Ok(queue
         .items
         .front()
