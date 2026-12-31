@@ -105,6 +105,9 @@ pub(super) fn settle_parent(tx: &Transaction<'_>, t: &Value) -> Result<()> {
 pub(super) fn prompt(t: &Value, revision: bool) -> String {
     let id = t["task_id"].as_str().unwrap_or_default();
     let work = if revision { &t["revision"] } else { &t["task"] };
+    if !revision && t["access"] == "read" && t["review"] == false && t["round"] == 0 {
+        return short_prompt(t, id, work.as_str().unwrap_or_default());
+    }
     let contract = json!({
         "tool":"submit_result",
         "arguments":{
@@ -129,10 +132,39 @@ pub(super) fn prompt(t: &Value, revision: bool) -> String {
         t["acceptance"],
     )
 }
+
+// No duplicate identifiers, empty report arrays or schema tutorial for a
+// question. The receiving MCP fills in the retry key and empty lists.
+fn short_prompt(t: &Value, id: &str, work: &str) -> String {
+    let mut lines = Vec::new();
+    // The Harness plugin uses this header to associate its native receipt.
+    if t["executor"]["client"] == "deepseek" {
+        lines.push(format!("Synapse Task {id}"));
+    }
+    lines.push(work.to_owned());
+    if let Some(req) = t["requirement"].as_str() {
+        if !matches!(req, "" | "仅执行指定的只读任务") && req != work {
+            lines.push(format!("要求 {req}"));
+        }
+    }
+    if let Some(criteria) = t["acceptance"].as_array() {
+        if !criteria.is_empty() && t["acceptance"] != json!(["回答问题并注明依据或无法验证的部分"])
+        {
+            lines.push(format!("验收 {}", t["acceptance"]));
+        }
+    }
+    let args = json!({"task_id":id,"report":{"work":"替换为结论及依据，不确定处请注明"}});
+    lines.push(format!(
+        "只读，勿改文件。受阻用 report_blocker。完成前必须调用 synapse.submit_result({args})"
+    ));
+    lines.join("\n")
+}
+
 pub(super) fn canonical_project(project: &str) -> Result<String> {
     use agent_hud_platform::delivery::{local_project, project_key};
     Ok(project_key(&local_project(Path::new(project))?)?)
 }
+
 pub(super) fn queued(tx: &Transaction<'_>, actor: &Value) -> Result<Vec<Value>> {
     let mut q=tx.prepare("SELECT body FROM tasks WHERE json_extract(body,'$.state')='QUEUED' AND json_extract(body,'$.project')=? ORDER BY rowid")?;
     let mut list = Vec::new();
@@ -146,4 +178,80 @@ pub(super) fn queued(tx: &Transaction<'_>, actor: &Value) -> Result<Vec<Value>> 
         }
     }
     Ok(list)
+}
+
+#[cfg(test)]
+mod prompt_tests {
+    use super::*;
+
+    fn question() -> Value {
+        json!({
+            "task_id":"12345678-1234-4234-8234-123456789abc",
+            "access":"read", "review":false, "round":0, "task":"32+25",
+            "executor":{"client":"codex"}, "requirement":"仅执行指定的只读任务",
+            "acceptance":["回答问题并注明依据或无法验证的部分"]
+        })
+    }
+
+    #[test]
+    fn question_has_one_native_id_and_a_complete_minimal_return_call() {
+        let mut t = question();
+        for target in ["codex", "antigravity", "deepseek", "claude"] {
+            t["executor"]["client"] = json!(target);
+            let text = prompt(&t, false);
+            let (before, call) = text.rsplit_once("synapse.submit_result(").unwrap();
+            assert!(
+                before.contains("32+25")
+                    && before.contains("勿改文件")
+                    && before.contains("report_blocker")
+            );
+            let args: Value = serde_json::from_str(call.strip_suffix(')').unwrap()).unwrap();
+            assert_eq!(args["task_id"], t["task_id"]);
+            assert!(args["report"]["work"].is_string());
+            assert_eq!(args["report"].as_object().unwrap().len(), 1);
+            assert!(args.get("message_id").is_none());
+            let id = t["task_id"].as_str().unwrap();
+            if target == "deepseek" {
+                assert!(text.starts_with(&format!("Synapse Task {id}")));
+            } else {
+                assert_eq!(text.matches(id).count(), 1);
+                assert!(text.chars().count() < 184);
+            }
+        }
+    }
+
+    #[test]
+    fn compact_prompts_keep_explicit_criteria_and_never_replace_the_development_contract() {
+        let mut t = question();
+        t["requirement"] = json!("Use metric units");
+        t["acceptance"] = json!(["cite a file", "name the limit"]);
+        let text = prompt(&t, false);
+        for term in ["Use metric units", "cite a file", "name the limit"] {
+            assert!(text.contains(term));
+        }
+        for (key, value) in [
+            ("review", json!(true)),
+            ("access", json!("write")),
+            ("round", json!(1)),
+        ] {
+            let mut dev = t.clone();
+            dev[key] = value;
+            let full = prompt(&dev, false);
+            assert!(full.contains("<synapse_return_contract>"));
+            for key in [
+                "message_id",
+                "deviations",
+                "issues",
+                "files",
+                "risks",
+                "tests",
+                "work",
+            ] {
+                assert!(full.contains(key));
+            }
+        }
+        t["revision"] = json!("repair");
+        let revision = prompt(&t, true);
+        assert!(revision.contains("repair") && revision.contains("message_id"));
+    }
 }

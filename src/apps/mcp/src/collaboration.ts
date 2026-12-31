@@ -18,6 +18,7 @@ import {
 import { schemas, agentIds, collaborationInput } from "./task-schemas.ts";
 import { delegate } from "./delegate.ts";
 import { discover } from "./discovery.ts";
+import { submission, taskReply, wakeResult } from "./task-messages.ts";
 export function registerCollaboration(server: McpServer) {
   const installed = configuredCaller;
   if (!installed || !agentIds.includes(installed as (typeof agentIds)[number]))
@@ -41,8 +42,9 @@ export function registerCollaboration(server: McpServer) {
     accept_task: "Accept an explicit read-only handoff in this project chat.",
     delegate_task: "Delegate or continue a task; reuse message_id on retry.",
     await_task_result: "Wait one segment; repeat on RUNNING.",
-    get_task_status: "Read a bound task.",
-    submit_result: "Submit work and capture its diff.",
+    get_task_status: "Read a bound task; brief=true checks scope only.",
+    submit_result:
+      "Submit work. Only unaudited read-only tasks may omit message_id and empty report lists.",
     submit_review: "Submit an independent audit.",
     request_revision: "Request repairs in the original session.",
     cancel_task: "Cancel one handoff.",
@@ -181,8 +183,6 @@ export function registerCollaboration(server: McpServer) {
                 t.waiting_for_reviewer = true;
               return t;
             };
-            const fault = (task_id: string, state: string, error: string) =>
-              ctl("fault", { task_id, state, error });
             const send = async (target: Data, text: string) => {
               const v = await host(
                 "send_message",
@@ -213,6 +213,7 @@ export function registerCollaboration(server: McpServer) {
                 p.wait_ms,
               );
             if (name === "get_task_status") {
+              if (p.brief) return { task: await get(p.task_id) };
               const t = await read(p.task_id);
               const stop = await confirmStopped(t, actor, snapshot, ctl);
               if (stop) return stop;
@@ -248,6 +249,7 @@ export function registerCollaboration(server: McpServer) {
             if (name === "request_revision" || name === "submit_review")
               return review(name, p, actor, read, ctl, send);
             const t = await get(p.task_id);
+            const result = submission(t, p);
             const row = snapshot.sessions.find(
               (s: Data) =>
                 s.source === actor.client &&
@@ -261,7 +263,7 @@ export function registerCollaboration(server: McpServer) {
                 : undefined,
             );
             const v = await ctl("result", {
-              ...p,
+              ...result,
               evidence: actual,
               model_status: checkEvidence(
                 t.model_request,
@@ -271,27 +273,9 @@ export function registerCollaboration(server: McpServer) {
                   : undefined,
               ),
             });
-            if (
-              (t.wait_mode === "async" ||
-                t.reviewer.client !== t.origin.client ||
-                t.reviewer.sessionId !== t.origin.sessionId) &&
-              !v.duplicate
-            ) {
-              try {
-                await send(
-                  t.review === false ? t.origin : t.reviewer,
-                  "Synapse execution report " +
-                    t.task_id +
-                    ". Read get_task_status. Audit the scoped_diff and evidence read-only before submit_review.",
-                );
-                await ctl("wake_sent", { task_id: t.task_id });
-              } catch (e) {
-                return fault(t.task_id, "DELIVERY_UNCERTAIN", String(e));
-              }
-            }
-            return v;
+            return wakeResult(v, send, ctl);
           };
-          const data = await answer();
+          const data = taskReply(name, await answer(), p.brief === true);
           return {
             content: [{ type: "text" as const, text: JSON.stringify(data) }],
             structuredContent: data,

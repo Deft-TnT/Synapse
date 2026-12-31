@@ -70,8 +70,20 @@ export const schemas = {
     ...id,
     wait_ms: z.number().int().min(0).max(maxWaitMs).optional(),
   }),
-  get_task_status: z.object(id),
-  submit_result: z.object({ ...mutation, report }),
+  get_task_status: z.object({ ...id, brief: z.boolean().optional() }),
+  submit_result: z.object({
+    ...mutation,
+    message_id: mutation.message_id.optional(),
+    report: report
+      .partial({
+        files: true,
+        tests: true,
+        issues: true,
+        deviations: true,
+        risks: true,
+      })
+      .strict(),
+  }),
   submit_review: z.object({
     ...mutation,
     audit: z.object({

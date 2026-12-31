@@ -43,17 +43,37 @@ export async function visibleHandoff({
   const accepted = await call(receiver, "accept_task", args);
   assert.equal(accepted.task_id, task_id);
   assert.match(accepted.prompt, /Read-only visible handoff/);
-  assert.match(accepted.prompt, /synapse_return_contract/);
+  const contract = JSON.parse(
+    accepted.prompt.match(/synapse\.submit_result\((.+)\)$/)[1],
+  );
+  assert.equal(contract.task_id, task_id);
+  assert.equal(typeof contract.report.work, "string");
+  assert.equal(accepted.prompt.split(task_id).length, 2);
   assert.equal(
     (await receiver.callTool({ name: "accept_task", arguments: args })).isError,
     true,
   );
-  const result = await call(receiver, "submit_result", {
+  const brief = await call(receiver, "get_task_status", {
     task_id,
-    message_id: "vis-1-report",
-    report,
+    brief: true,
   });
+  assert.equal(brief.task.access, "read");
+  assert.equal(brief.task.review, false);
+  assert.equal(brief.task.task, "Read-only visible handoff");
+  const short = { task_id, report: { work: report.work } };
+  const result = await call(receiver, "submit_result", short);
   assert.equal(result.task.state, "COMPLETED");
+  assert.equal(result.task.report, undefined);
+  assert.equal((await call(receiver, "submit_result", short)).duplicate, true);
+  assert.equal(
+    (
+      await receiver.callTool({
+        name: "submit_result",
+        arguments: { task_id, report: { work: "different" } },
+      })
+    ).isError,
+    true,
+  );
   const read = await call(sender, "await_task_result", {
     task_id,
     binding_token: handoff.binding_token,
@@ -61,5 +81,15 @@ export async function visibleHandoff({
   assert.equal(read.task.receipt.route, "visible");
   assert.equal(read.task.executor.sessionId, "codex-1");
   assert.equal(read.task.scoped_diff.files.length, 0);
+  assert.deepEqual(read.task.report, short.report);
+  const stored = (
+    await call(sender, "get_task_status", {
+      task_id,
+      binding_token: handoff.binding_token,
+    })
+  ).task;
+  assert.equal(stored.report.work, report.work);
+  assert.deepEqual(stored.report.tests, []);
+  assert.deepEqual(stored.report.risks, []);
   assert.equal(launches(), before);
 }

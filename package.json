@@ -1,9 +1,12 @@
 {
   "name": "agent-hud",
   "private": true,
-  "version": "1.1.1",
+  "version": "1.1.2",
   "type": "module",
   "packageManager": "pnpm@11.22.0",
+  "engines": {
+    "bun": "1.4.5"
+  },
   "scripts": {
     "dev": "pnpm --filter @agent-hud/desktop run dev",
     "build": "pnpm --filter @agent-hud/desktop run build && pnpm --filter @agent-hud/mcp run build",

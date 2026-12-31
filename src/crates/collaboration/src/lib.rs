@@ -183,9 +183,21 @@ pub fn operate(root: &Path, request: &Value) -> Result<Value> {
             {
                 result::submit(&tx, root, project, &mut t, p)?
             }
-            "wake_sent" if executor && t["wake_status"] == "PENDING" => {
-                t["wake_status"] = json!("QUEUED");
-                save(&tx, &mut t, &state)?;
+            "wake_sent" if executor && t["wake_status"].is_string() => {
+                // The recipient can read the result while native delivery is still
+                // in flight. A late success or failure must never undo that read
+                // or mark a later repair round as notified.
+                if state == "DELIVERY_UNCERTAIN"
+                    && t["wake_status"] == "PENDING"
+                    && p["round"].as_u64().unwrap_or(0) == t["round"].as_u64().unwrap_or(0)
+                {
+                    t["wake_status"] = if p["queued"] == false {
+                        json!("UNCERTAIN")
+                    } else {
+                        json!("QUEUED")
+                    };
+                    save(&tx, &mut t, &state)?;
+                }
                 return {
                     tx.commit()?;
                     Ok(json!({"task":public_task(t)}))
