@@ -6,6 +6,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  realpathSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -41,7 +42,9 @@ for (const [origin, target] of [
       timeout: 115_000,
     },
     async (t) => {
-      const root = mkdtempSync(join(tmpdir(), "synapse-relay-"));
+      const root = mkdtempSync(
+        join(realpathSync.native(tmpdir()), "synapse-relay-"),
+      );
       const project = join(root, "MixedCase", "NewProject"),
         install = join(root, "install");
       const data = join(root, "data");

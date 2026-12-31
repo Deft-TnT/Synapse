@@ -5,7 +5,13 @@ import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import {
+  mkdtempSync,
+  mkdirSync,
+  writeFileSync,
+  rmSync,
+  realpathSync,
+} from "node:fs";
 import { agyChatProof, desktopChatRoots } from "../src/agy-projects.ts";
 import {
   codexChatRoot,
@@ -16,7 +22,10 @@ import { bind, canonical, workspaceRoots } from "../src/binding.ts";
 import { connectionBinding } from "../src/caller-binding.ts";
 
 function app(t) {
-  const home = mkdtempSync(join(tmpdir(), "synapse-ag-app-"));
+  // Windows CI may report an 8.3 TEMP alias. Pass real workspace paths.
+  const home = mkdtempSync(
+    join(realpathSync.native(tmpdir()), "synapse-ag-app-"),
+  );
   t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 3 }));
   const cwd = join(home, "安装路径");
   const config = join(home, "config", "projects");

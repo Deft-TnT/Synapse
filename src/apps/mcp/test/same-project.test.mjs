@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   mkdirSync,
   mkdtempSync,
+  realpathSync,
   rmSync,
   writeFileSync,
   readFileSync,
@@ -35,7 +36,9 @@ import {
 import { visibleReceiver, visibleRequest } from "../src/visible-chat.ts";
 
 function fixture(t) {
-  const home = mkdtempSync(join(tmpdir(), "synapse-projects-"));
+  const home = mkdtempSync(
+    join(realpathSync.native(tmpdir()), "synapse-projects-"),
+  );
   t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 4 }));
   const parent = join(home, "outer"),
     name = "应用 & demo #1",
